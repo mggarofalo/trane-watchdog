@@ -1,0 +1,267 @@
+{
+  "status": "success",
+  "options": {
+    "temperature_scale": "f",
+    "days": [
+      {
+        "name": "SUN",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "MON",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "TUE",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "WED",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "THU",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "FRI",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      },
+      {
+        "name": "SAT",
+        "periods": [
+          {
+            "name": "Home",
+            "time": 360,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Away",
+            "time": 480,
+            "value": {
+              "cool": 85,
+              "heat": 62
+            }
+          },
+          {
+            "name": "Evening",
+            "time": 1080,
+            "value": {
+              "cool": 78,
+              "heat": 70
+            }
+          },
+          {
+            "name": "Sleep",
+            "time": 1320,
+            "value": {
+              "cool": 82,
+              "heat": 62
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
