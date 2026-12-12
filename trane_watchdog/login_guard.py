@@ -21,6 +21,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
+from .files import fsync_dir, write_durably
+
 SPACING_SECONDS = 300
 KEEP_SECONDS = 24 * 60 * 60
 SALT_BYTES = 32
@@ -137,7 +139,7 @@ class LoginGuard:
         return state
 
     def _save(self, state: dict[str, Any]) -> None:
-        _write_durably(self._ledger_path, json.dumps(state).encode())
+        write_durably(self._ledger_path, json.dumps(state).encode())
 
     # Fingerprint
 
@@ -159,7 +161,7 @@ class LoginGuard:
                 os.fsync(fd)
             finally:
                 os.close(fd)
-            _fsync_dir(self._salt_path.parent)
+            fsync_dir(self._salt_path.parent)
         salt = self._salt_path.read_bytes()
         if len(salt) != SALT_BYTES:
             # Regenerating it would forget which credentials were rejected.
@@ -197,22 +199,3 @@ def _parse(raw: object) -> dict[str, Any]:
 
 def _is_number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
-
-
-def _write_durably(path: Path, data: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(tmp, path)
-    _fsync_dir(path.parent)
-
-
-def _fsync_dir(directory: Path) -> None:
-    fd = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
