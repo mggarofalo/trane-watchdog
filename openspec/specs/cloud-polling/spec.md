@@ -2,8 +2,8 @@
 
 ## Purpose
 
-Defines how the watchdog signs in to Trane Home and reads the house: the
-sign-in budget and rejection latch, the poll cadence and backoff, how each poll
+Defines how the watchdog signs in to Trane Home and reads the house: sign-in
+spacing and the persistent rejection latch, the poll cadence and backoff, how each poll
 is classified, and how what Trane returns becomes a snapshot of closed values.
 
 ## Requirements
@@ -16,11 +16,11 @@ The watchdog SHALL only read from Trane Home. It SHALL NOT call any `nexia` meth
 - **THEN** the read-only test fails and names the method
 
 ### Requirement: Every sign-in passes the ledger
-Before every sign-in attempt, including one the library starts after an HTTP 302, the watchdog SHALL append the attempt time to `$TRANE_DATA_DIR/logins.json` and fsync it. If the write fails, it SHALL NOT sign in.
+Before every sign-in attempt, including one the library starts after an HTTP 302, the watchdog SHALL append `{"t": <now>, "result": "pending"}` to `$TRANE_DATA_DIR/logins.json` and fsync it, then record the outcome as `ok`, `rejected` or `error`. If the write fails, it SHALL NOT sign in.
 
 #### Scenario: Process start
 - **WHEN** the watchdog starts with valid configuration and an empty ledger
-- **THEN** the ledger holds one timestamp before the sign-in request is sent
+- **THEN** the ledger holds one `pending` attempt before the sign-in request is sent, and `ok` after Trane accepts it
 
 #### Scenario: Redirect to sign-in during a read
 - **WHEN** a read of the house gets HTTP 302 and the library signs in again
@@ -30,31 +30,24 @@ Before every sign-in attempt, including one the library starts after an HTTP 302
 - **WHEN** `logins.json` can't be written
 - **THEN** no sign-in request is sent and the poll result is `error`
 
-### Requirement: Sign-in budget
-The watchdog SHALL refuse to sign in when the ledger already holds 6 attempts from the last 24 hours. A refused sign-in sends no request and makes the poll result `auth`. A ledger that can't be read or parsed SHALL be replaced by one holding 6 attempts stamped now.
-
-#### Scenario: Seventh sign-in in a day
-- **WHEN** the ledger holds 6 attempts from the last 24 hours and a sign-in is needed
-- **THEN** no sign-in request is sent, the poll result is `auth`, and `trane_login_blocked` is 1
-
-#### Scenario: Budget frees up
-- **WHEN** the oldest of 6 attempts becomes more than 24 hours old
-- **THEN** the next poll may sign in again
-
-#### Scenario: Corrupt ledger
-- **WHEN** `logins.json` holds `not json`
-- **THEN** the ledger is rewritten with 6 attempts stamped now, and sign-in is refused for 24 hours
-
 ### Requirement: Rejected credentials latch
-When a sign-in fails with `LoginFailedException`, `ValueError` or an HTTP 4xx, the watchdog SHALL stop signing in until the process restarts, set `trane_login_blocked` to 1, and count each later poll as `auth` without contacting Trane. An HTTP 5xx, a timeout or a connection error SHALL NOT latch.
+When a sign-in fails with `LoginFailedException`, `ValueError` or an HTTP 4xx, the watchdog SHALL store a fingerprint of the credentials in the ledger and SHALL NOT sign in with those credentials again, across restarts. Polls SHALL then be `auth` without contacting Trane and `trane_login_blocked` SHALL be 1. HTTP 5xx, timeouts and connection errors SHALL NOT latch.
 
 #### Scenario: Wrong password
 - **WHEN** the sign-in returns HTTP 401
 - **THEN** the watchdog logs the rejection, makes no further sign-in attempt, and keeps running and exporting metrics
 
+#### Scenario: Restart with the same password
+- **WHEN** the container restarts after a rejection without its credentials changing
+- **THEN** no sign-in request is sent and `trane_login_blocked` is 1
+
+#### Scenario: Password fixed
+- **WHEN** the container restarts with a different `TRANE_PASSWORD` after a rejection
+- **THEN** it signs in once; on success the latch is cleared, and on another rejection the new credentials are latched instead
+
 #### Scenario: Trane is down
 - **WHEN** the sign-in returns HTTP 503
-- **THEN** the poll result is `error` and the next poll may sign in again after the backoff delay
+- **THEN** the attempt is recorded as `error`, the poll result is `error`, and the next poll may sign in again after the backoff delay and the spacing
 
 ### Requirement: Poll cadence
 The watchdog SHALL read the house every `TRANE_POLL_INTERVAL` seconds (default 120) plus a uniform jitter between -10 and +10 seconds, starting immediately after start-up.
@@ -75,7 +68,7 @@ After the nth consecutive poll with result `error` or `auth`, the watchdog SHALL
 - **THEN** the next delay is about 120 seconds
 
 ### Requirement: Poll results
-Each poll SHALL have exactly one result: `ok` when the read returned a house document, `not_modified` when Trane answered HTTP 304, `auth` when sign-in was refused by the budget or the latch, and `error` for anything else. A poll SHALL only count as successful (`ok` or `not_modified`) if the session is signed in after the read. A successful poll SHALL refresh the snapshot and its fetch time.
+Each poll SHALL have exactly one result: `ok` when the read returned a house document, `not_modified` when Trane answered HTTP 304, `auth` when sign-in was refused by the spacing or the latch, and `error` for anything else. A poll SHALL only count as successful (`ok` or `not_modified`) if the session is signed in after the read. A successful poll SHALL refresh the snapshot and its fetch time.
 
 #### Scenario: Unchanged house
 - **WHEN** Trane answers the read with HTTP 304
@@ -124,3 +117,28 @@ The watchdog SHALL log one line at INFO for each change between consecutive snap
 #### Scenario: Setpoint raised
 - **WHEN** the Bedroom heat setpoint goes from 66 to 68 between two polls
 - **THEN** one log line records zone `Bedroom`, `heat`, 66 and 68
+
+### Requirement: Sign-in spacing
+The watchdog SHALL refuse to sign in less than 300 seconds after the previous attempt in the ledger, whatever its outcome and across restarts, without sending a request; the poll result is `auth`. There SHALL be no daily cap on successful sign-ins.
+
+#### Scenario: Restart loop
+- **WHEN** the container signs in, crashes and restarts 30 seconds later
+- **THEN** the new process sends no sign-in request until 300 seconds after the first attempt
+
+#### Scenario: Many successful sign-ins
+- **WHEN** 30 sign-ins have succeeded in the last 24 hours, each more than 300 seconds apart
+- **THEN** the next sign-in is still allowed
+
+### Requirement: Credential fingerprint
+The fingerprint SHALL be HMAC-SHA256 over the username, a NUL byte and the password, keyed with 32 random bytes from `$TRANE_DATA_DIR/login.salt`, which is created once with mode 600. The password, the fingerprint inputs and the salt SHALL NOT be logged.
+
+#### Scenario: First start
+- **WHEN** the watchdog first signs in with an empty data directory
+- **THEN** `login.salt` exists with mode 600 and 32 bytes, and no log line contains the password
+
+### Requirement: Unreadable ledger
+A ledger that can't be read or parsed SHALL be replaced by one holding a single `pending` attempt stamped now, so the next sign-in waits 300 seconds, and the reset SHALL be logged at ERROR.
+
+#### Scenario: Corrupt ledger
+- **WHEN** `logins.json` holds `not json`
+- **THEN** it is rewritten, `ledger_reset` is logged, and no sign-in happens for 300 seconds

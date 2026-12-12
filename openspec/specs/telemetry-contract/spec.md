@@ -30,11 +30,19 @@ The watchdog SHALL export `trane_outdoor_temperature_fahrenheit`, `trane_indoor_
 - **THEN** `trane_indoor_humidity_ratio` has no series while the other system metrics are exported
 
 ### Requirement: Watchdog health metrics
-The watchdog SHALL always export `trane_poll_last_success_timestamp_seconds` (Unix time of the last successful poll, or the process start time before the first one), `trane_polls_total` (counter, label `result` ∈ `ok`, `not_modified`, `error`, `auth`), `trane_login_blocked` (1 when sign-in is refused by the budget or the latch, else 0) and `trane_logins_last_24h` (attempts in the ledger from the last 24 hours).
+The watchdog SHALL always export `trane_poll_last_success_timestamp_seconds` (Unix time of the last successful poll, or the process start time before the first one), `trane_polls_total` (counter, label `result` ∈ `ok`, `not_modified`, `error`, `auth`), `trane_login_blocked` (1 when the current credentials are latched as rejected, else 0) and `trane_logins_total` (counter, label `result` ∈ `ok`, `rejected`, `error`, kept in the ledger so it doesn't reset on restart).
 
 #### Scenario: Before the first poll succeeds
 - **WHEN** the watchdog has started and no poll has succeeded
 - **THEN** `trane_poll_last_success_timestamp_seconds` equals the process start time and `trane_login_blocked` is exported
+
+#### Scenario: Restart keeps the sign-in count
+- **WHEN** the process has recorded 3 successful sign-ins and restarts, then signs in again
+- **THEN** `trane_logins_total{result="ok"}` is 4
+
+#### Scenario: Spacing refusal is not blocked
+- **WHEN** a sign-in is refused only because the last attempt was 100 seconds ago
+- **THEN** `trane_login_blocked` is 0
 
 ### Requirement: Stale data stops
 When the latest snapshot is older than 3 × `TRANE_POLL_INTERVAL`, or there is none, the zone, state-set and system metrics SHALL have no series. The watchdog health metrics SHALL keep being exported.

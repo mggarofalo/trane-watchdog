@@ -34,11 +34,11 @@ A required setting whose value contains `CHANGE_ME` SHALL stop the process with 
 - **THEN** polls run about every 300 seconds
 
 ### Requirement: Data directory
-`TRANE_DATA_DIR` SHALL default to `/data`. The sign-in ledger SHALL be `logins.json` and the library's device state SHALL be `nexia.conf` in that directory, and the watchdog SHALL sign in with brand `trane` and device name `trane-watchdog`.
+`TRANE_DATA_DIR` SHALL default to `/data`. The sign-in ledger SHALL be `logins.json`, the credential fingerprint salt `login.salt` and the library's device state `nexia.conf` in that directory, and the watchdog SHALL sign in with brand `trane` and device name `trane-watchdog`.
 
 #### Scenario: Default paths
 - **WHEN** `TRANE_DATA_DIR` is unset
-- **THEN** the ledger is `/data/logins.json` and the device state is `/data/nexia.conf`
+- **THEN** the ledger is `/data/logins.json`, the salt is `/data/login.salt` and the device state is `/data/nexia.conf`
 
 ### Requirement: Validation before sign-in
 All configuration SHALL be validated before the first sign-in attempt, and the error message SHALL never contain the value of `TRANE_PASSWORD` or `OTEL_EXPORTER_OTLP_HEADERS`.
