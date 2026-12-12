@@ -364,3 +364,24 @@ def test_password_never_logged(tmp_path):
     assert '"event": "sign_in_rejected"' in output
     assert '"event": "signed_in"' in output
     assert PASSWORD not in output
+
+
+def test_concurrent_reads_never_overlap():
+    client = TraneClient(home=None, guard=None)
+    active, peak = 0, 0
+
+    async def fake_read():
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return "read"
+
+    client._read = fake_read
+
+    async def go():
+        return await asyncio.gather(*(client.read() for _ in range(5)))
+
+    assert asyncio.run(go()) == ["read"] * 5
+    assert peak == 1
