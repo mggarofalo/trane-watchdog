@@ -65,3 +65,74 @@ def test_secrets_never_in_messages_or_repr():
             load(bad)
         assert "s3cret-pass" not in str(err.value)
         assert "dGVzdDp0ZXN0" not in str(err.value)
+
+
+TOKEN = "t" * 32
+AGENT = {"TRANE_MCP_TOKEN": TOKEN, "TRANE_MCP_ALLOWED_HOSTS": "192.168.1.74:8787"}
+
+
+def test_agent_access_off_by_default():
+    config = load(env())
+    assert config.mcp_token is None
+    assert config.write_zones == frozenset()
+    assert (str(config.heat_range), str(config.cool_range)) == ("60-74", "72-85")
+
+
+def test_agent_access_defaults():
+    config = load(env(**AGENT))
+    assert config.mcp_token == TOKEN
+    assert config.mcp_allowed_hosts == ("192.168.1.74:8787",)
+    assert config.write_zones == frozenset()
+    assert TOKEN not in repr(config)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"TRANE_MCP_TOKEN": "abc"}, "TRANE_MCP_TOKEN must be at least 32 characters"),
+        (
+            {"TRANE_MCP_TOKEN": "CHANGE_ME" + "x" * 30},
+            "TRANE_MCP_TOKEN still holds the CHANGE_ME placeholder",
+        ),
+        (
+            {"TRANE_MCP_ALLOWED_HOSTS": None},
+            "TRANE_MCP_ALLOWED_HOSTS is required with TRANE_MCP_TOKEN",
+        ),
+        (
+            {"TRANE_SCHEDULE_WRITE_ZONES": "Basement"},
+            "TRANE_NTFY_URL is required with TRANE_SCHEDULE_WRITE_ZONES",
+        ),
+        (
+            {"TRANE_SCHEDULE_WRITE_ZONES": "Basement", "TRANE_MCP_TOKEN": None},
+            "TRANE_MCP_TOKEN is required with TRANE_SCHEDULE_WRITE_ZONES",
+        ),
+        ({"TRANE_SCHEDULE_HEAT_RANGE": "74-60"}, "TRANE_SCHEDULE_HEAT_RANGE must be"),
+        ({"TRANE_SCHEDULE_COOL_RANGE": "72"}, "TRANE_SCHEDULE_COOL_RANGE must be"),
+        ({"TRANE_SCHEDULE_COOL_RANGE": "72.5-80"}, "TRANE_SCHEDULE_COOL_RANGE must be"),
+        ({"TRANE_NTFY_URL": "ftp://ntfy.invalid/topic"}, "TRANE_NTFY_URL must be an http"),
+    ],
+)
+def test_agent_settings_rejected(overrides, message):
+    with pytest.raises(ConfigError) as info:
+        load(env(**{**AGENT, **overrides}))
+    assert str(info.value).startswith(message)
+
+
+def test_short_token_never_in_message():
+    with pytest.raises(ConfigError) as info:
+        load(env(**{**AGENT, "TRANE_MCP_TOKEN": "short-secret-value"}))
+    assert "short-secret-value" not in str(info.value)
+
+
+def test_write_settings():
+    config = load(
+        env(
+            **AGENT,
+            TRANE_SCHEDULE_WRITE_ZONES="Basement, Living Room",
+            TRANE_SCHEDULE_HEAT_RANGE="58-72",
+            TRANE_NTFY_URL="https://ntfy.sh/secret-topic",
+        )
+    )
+    assert config.write_zones == frozenset({"Basement", "Living Room"})
+    assert str(config.heat_range) == "58-72"
+    assert "secret-topic" not in repr(config)

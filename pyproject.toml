@@ -1,12 +1,14 @@
 [project]
 name = "trane-watchdog"
-description = "Read-only Trane Home HVAC monitor that pushes OpenTelemetry metrics"
+description = "Trane Home HVAC monitor that pushes OpenTelemetry metrics and lets the owner's agents edit zone schedules"
 requires-python = ">=3.12"
 dynamic = ["version"]
 dependencies = [
+    "mcp==2.3.0",
     "nexia==2.13.0",
     "opentelemetry-sdk==1.46.1",
     "opentelemetry-exporter-otlp-proto-http==1.46.1",
+    "uvicorn==0.56.0",
 ]
 
 [project.optional-dependencies]

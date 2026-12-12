@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from trane_watchdog import telemetry
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,3 +66,102 @@ def test_compose_template_holds_only_placeholders():
         assert "CHANGE_ME" in line, name
     assert "image: ghcr.io/mggarofalo/trane-watchdog:0.1" in text
     assert "ports:" not in text
+
+
+def _spaced_ledger(data_dir):
+    """A ledger whose last attempt is 'now', so the guard refuses to sign in."""
+    import time
+
+    (data_dir / "logins.json").write_text(
+        json.dumps(
+            {
+                "attempts": [{"t": time.time(), "result": "pending"}],
+                "rejected": None,
+                "totals": {"ok": 0, "rejected": 0, "error": 0},
+            }
+        )
+    )
+
+
+def _start(env, tmp_path):
+    _spaced_ledger(tmp_path)
+    return subprocess.Popen(
+        [sys.executable, "-m", "trane_watchdog"],
+        cwd=ROOT,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "TRANE_DATA_DIR": str(tmp_path),
+            "TRANE_USERNAME": "owner@example.invalid",
+            "TRANE_PASSWORD": "not-a-real-password",
+            # Nothing listens on the discard port; no real collector is contacted.
+            "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:9",
+            "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Basic dGVzdA==",
+            **env,
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+def _wait_for(process, event, timeout=20):
+    import select
+    import time
+
+    deadline = time.monotonic() + timeout
+    seen = []
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([process.stdout], [], [], 0.5)
+        if ready:
+            line = process.stdout.readline()
+            if not line:
+                break
+            seen.append(line)
+            if f'"event": "{event}"' in line:
+                return seen
+    raise AssertionError(f"no {event} line; output: {''.join(seen)[-2000:]}")
+
+
+def _port_free(port):
+    import socket
+
+    probe = socket.socket()
+    try:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        probe.bind(("0.0.0.0", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+@pytest.mark.parametrize("agent_access", [False, True])
+def test_sigterm_stops_within_docker_grace(tmp_path, agent_access):
+    import signal
+    import time
+
+    if agent_access and not _port_free(8787):
+        pytest.skip("port 8787 is in use on this machine")
+    env = (
+        {"TRANE_MCP_TOKEN": "z" * 40, "TRANE_MCP_ALLOWED_HOSTS": "127.0.0.1:8787"}
+        if agent_access
+        else {}
+    )
+    process = _start(env, tmp_path)
+    try:
+        lines = _wait_for(process, "mcp_listening" if agent_access else "poll_failed")
+        time.sleep(1)
+        start = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        out, _ = process.communicate(timeout=10)
+        assert time.monotonic() - start < 10
+    finally:
+        if process.poll() is None:
+            process.kill()
+    output = "".join(lines) + out
+    assert process.returncode == 0, output
+    assert '"event": "stop"' in output
+    assert ('"event": "mcp_listening"' in output) is agent_access
+    assert '"event": "signed_in"' not in output
+    assert "z" * 40 not in output
