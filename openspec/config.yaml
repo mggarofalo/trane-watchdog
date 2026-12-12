@@ -1,0 +1,54 @@
+schema: spec-driven
+
+context: |
+  trane-watchdog is a single-owner home tool. It polls the owner's Trane HVAC
+  system (a Trane Link UX360 thermostat with three zones) through the Trane
+  Home cloud, using the unofficial `nexia` library, and pushes metrics over
+  OTLP to the owner's Grafana stack. Trane offers no official API and the
+  thermostat has no local one, so the cloud API can change or break without
+  notice.
+
+  Account lockout is the top risk. Every process start is a password sign-in,
+  and repeated sign-ins can lock the owner's Trane Home account, which also
+  locks them out of the phone app. Treat any change that can add sign-in
+  attempts (a new retry path, a shorter backoff, a second process or container
+  holding its own session) as high risk.
+
+  Any write to the thermostat (setpoint, mode, fan, hold, preset) is high risk:
+  it changes the heating of an occupied house. The service is read-only until
+  a change says otherwise, and such a change must name every setter it calls.
+
+  Agents have no Trane Home credentials and no access to the running
+  container. Tests never touch the real Trane cloud or the real OTLP
+  collector; they run on the scrubbed fixtures in tests/fixtures/. Behaviour
+  against the real cloud is proven by a manual check by the owner.
+
+  Name each OpenSpec change `<slug>` and its branch `<type>/<slug>` so change,
+  branch and PR line up. There is no Plane project for this repository.
+
+  Build, test and commit rules are in AGENTS.md; they are binding and not
+  repeated here.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Say whether the change can add Trane Home sign-in attempts, or change when they happen.
+    - Say whether the change calls any thermostat setter. Name each one.
+    - Say whether a metric name, label or label value changes, since Grafana dashboards and alert rules depend on them.
+    - Say whether an environment variable is added, renamed or given a new default.
+  specs:
+    - Use a flat layout, `specs/<capability>/spec.md`, named for a durable behaviour (e.g. `cloud-polling`), never for a layer, PR or task.
+    - Reuse the vocabulary of docs/ and the code (the exact metric names, label values and environment variable names) instead of coining new names.
+    - Scenarios state the exact values involved - metric name and labels, poll result, HTTP status, environment variable and default - not "a failure" or "the threshold".
+  design:
+    - Name the module that owns each new piece (configuration, Trane client, login guard, poller, telemetry, image/release tooling).
+  tasks:
+    - Put refactoring tasks (behaviour unchanged, tests still green) before tasks that change behaviour.
+    - Put tests in the same task as the behaviour they cover.
+    - Include a task to update the docs/ page or README that describes the changed behaviour or setting.
+    - When behaviour depends on the real Trane cloud or the real collector, add a separate manual check task for the owner.
+
+operations:
+  archive:
+    guidance:
+      - Archive on the change's branch as the last commit before squash-merge, after every task is done, so code and specs land in one squash commit. Never archive in a separate PR after merge.

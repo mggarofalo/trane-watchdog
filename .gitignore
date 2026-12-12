@@ -1,0 +1,35 @@
+# A filled-in compose file carries the Trane Home password and the collector
+# credential. The copy tracked in git holds only placeholders; keep any
+# deployed copy out of the repository.
+compose.override.yaml
+compose.deploy.yaml
+compose.local.yaml
+
+# Not used by this project, but cheap insurance against one appearing.
+.env
+*.env
+
+# Runtime state (login ledger, device UUID)
+data/
+*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Worktrees
+.worktrees/
+.claude/worktrees/
+
+# Claude
+.claude/settings.local.json
