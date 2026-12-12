@@ -73,10 +73,18 @@ async def run(config: Config) -> None:
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 loop.add_signal_handler(sig, task.cancel)
+            tasks = [asyncio.create_task(job) for job in jobs]
             try:
-                await asyncio.gather(*jobs)
+                await asyncio.gather(*tasks)
             except asyncio.CancelledError:
                 _LOGGER.info("Stopping", extra={"event": "stop"})
+                # gather gives up as soon as one task is cancelled; wait for
+                # every task, so the MCP server finishes its own shutdown. A
+                # second cancel would cut that shutdown short.
+                for job_task in tasks:
+                    if not job_task.done() and not job_task.cancelling():
+                        job_task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
     finally:
         provider.shutdown()
 

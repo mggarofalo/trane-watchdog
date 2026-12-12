@@ -64,8 +64,10 @@ def test_compose_template_holds_only_placeholders():
     ):
         [line] = [line for line in text.splitlines() if line.strip().startswith(f"{name}:")]
         assert "CHANGE_ME" in line, name
-    assert "image: ghcr.io/mggarofalo/trane-watchdog:0.1" in text
-    assert "ports:" not in text
+    assert "image: ghcr.io/mggarofalo/trane-watchdog:0.2" in text
+    active = [line for line in text.splitlines() if not line.strip().startswith("#")]
+    assert not any("ports:" in line for line in active)
+    assert not any(name in line for line in active for name in ("TRANE_MCP_", "TRANE_SCHEDULE_"))
 
 
 def _spaced_ledger(data_dir):
@@ -165,3 +167,33 @@ def test_sigterm_stops_within_docker_grace(tmp_path, agent_access):
     assert ('"event": "mcp_listening"' in output) is agent_access
     assert '"event": "signed_in"' not in output
     assert "z" * 40 not in output
+    assert "Traceback" not in output
+    assert '"logger": "uvicorn' not in output
+
+
+def test_busy_port_disables_agent_access_but_keeps_polling(tmp_path):
+    import signal
+    import socket
+
+    if not _port_free(8787):
+        pytest.skip("port 8787 is in use on this machine")
+    holder = socket.socket()
+    holder.bind(("0.0.0.0", 8787))
+    holder.listen()
+    try:
+        process = _start(
+            {"TRANE_MCP_TOKEN": "z" * 40, "TRANE_MCP_ALLOWED_HOSTS": "127.0.0.1:8787"}, tmp_path
+        )
+        try:
+            lines = _wait_for(process, "mcp_failed")
+            assert process.poll() is None
+            process.send_signal(signal.SIGTERM)
+            out, _ = process.communicate(timeout=10)
+        finally:
+            if process.poll() is None:
+                process.kill()
+    finally:
+        holder.close()
+    output = "".join(lines) + out
+    assert process.returncode == 0, output
+    assert '"event": "poll_failed"' in output  # the poller ran (refused by the spacing)
