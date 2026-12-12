@@ -21,8 +21,8 @@ services:
     environment:
       # ---- Trane Home --------------------------------------------------------
       # The account you sign in to the Trane Home app with. Every container
-      # start is a password sign-in, and the watchdog allows at most 6 in any
-      # 24 hours. Don't restart it in a loop.
+      # start is a password sign-in, at most one every 5 minutes. Credentials
+      # Trane rejects are never tried again until you change them.
       TRANE_USERNAME: CHANGE_ME
       TRANE_PASSWORD: "CHANGE_ME"
 
@@ -36,7 +36,8 @@ services:
       TRANE_POLL_INTERVAL: 120
 
     volumes:
-      # The sign-in ledger (logins.json) and the library's device id (nexia.conf).
+      # The sign-in ledger (logins.json), its salt (login.salt) and the
+      # library's device id (nexia.conf).
       - ./data:/data
 
     logging:

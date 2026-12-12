@@ -26,7 +26,7 @@ cloud: repeated sign-ins can lock the owner's account.
 | `trane_watchdog/config.py` | Environment variables and fail-fast validation |
 | `trane_watchdog/snapshot.py` | Snapshot types, closed enums, change diff |
 | `trane_watchdog/trane_client.py` | The only `nexia` importer: guarded sign-in, reads, mapping to a snapshot |
-| `trane_watchdog/login_guard.py` | Sign-in ledger and rejection latch |
+| `trane_watchdog/login_guard.py` | Sign-in ledger, spacing and the persistent rejection latch |
 | `trane_watchdog/poller.py` | Poll loop, backoff, results, latest snapshot |
 | `trane_watchdog/telemetry.py` | The only OpenTelemetry importer: every instrument |
 | `trane_watchdog/logs.py` | JSON log format, quiet library loggers |

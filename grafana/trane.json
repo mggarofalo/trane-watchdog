@@ -290,7 +290,7 @@
     {
       "title": "Sign-in",
       "type": "stat",
-      "description": "Whether the watchdog may sign in to Trane Home. Blocked means Trane rejected the password or the 6-per-day budget is used up.",
+      "description": "Whether the watchdog may sign in to Trane Home. Blocked means Trane rejected the current credentials; they won't be tried again until they change.",
       "gridPos": {
         "h": 4,
         "w": 4,
@@ -840,9 +840,9 @@
       }
     },
     {
-      "title": "Sign-ins in the last 24 hours",
+      "title": "Sign-ins by result",
       "type": "timeseries",
-      "description": "Sign-ins recorded in the ledger. The watchdog refuses a 7th within 24 hours.",
+      "description": "Sign-in attempts per hour: ok, rejected (wrong credentials; never retried with the same ones), error (Trane gave no verdict). The Excess Sign-ins alert fires above 24 ok in 24 hours.",
       "gridPos": {
         "h": 7,
         "w": 12,
@@ -855,8 +855,8 @@
       },
       "targets": [
         {
-          "expr": "max(trane_logins_last_24h{job=\"trane-watchdog\"})",
-          "legendFormat": "Sign-ins",
+          "expr": "sum by (result) (increase(trane_logins_total{job=\"trane-watchdog\"}[1h]))",
+          "legendFormat": "{{result}}",
           "refId": "A"
         }
       ],
@@ -875,29 +875,14 @@
         "defaults": {
           "unit": "short",
           "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "stepAfter",
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "thresholdsStyle": {
-              "mode": "dashed"
-            }
-          },
-          "min": 0,
-          "max": 6,
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 6
-              }
-            ]
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never"
           }
         },
         "overrides": []

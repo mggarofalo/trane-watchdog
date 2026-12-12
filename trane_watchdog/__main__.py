@@ -35,7 +35,7 @@ def main() -> int:
 
 
 async def run(config: Config) -> None:
-    guard = LoginGuard(config.ledger_path)
+    guard = LoginGuard(config.ledger_path, config.salt_path, config.username, config.password)
     provider = telemetry.meter_provider([telemetry.otlp_reader()])
     try:
         async with aiohttp.ClientSession() as session:

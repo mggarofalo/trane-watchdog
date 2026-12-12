@@ -40,8 +40,8 @@ Always exported, even before the first read and while sign-in is blocked.
 |---|---|---|---|
 | `trane_poll_last_success_timestamp_seconds` | gauge | | Unix time of the last successful read; the process start time before the first |
 | `trane_polls_total` | counter | `result` = `ok` \| `not_modified` \| `error` \| `auth` | Reads by outcome. `not_modified` is an HTTP 304; `auth` means sign-in was refused |
-| `trane_login_blocked` | gauge 0/1 | | 1 when Trane rejected the password or the 6-per-24-hours budget is spent |
-| `trane_logins_last_24h` | gauge | | Sign-in attempts recorded in the last 24 hours |
+| `trane_login_blocked` | gauge 0/1 | | 1 when Trane rejected the current credentials; they won't be tried again until they change |
+| `trane_logins_total` | counter | `result` = `ok` \| `rejected` \| `error` | Sign-in attempts by outcome. `error` means Trane gave no verdict (5xx, timeout). Kept in the ledger, so a restart doesn't reset it |
 
 ## Logs
 
@@ -53,8 +53,8 @@ JSON, one object per line on stdout, with `ts`, `level`, `logger`, `msg` and an
 | `start`, `stop` | Process start and shutdown |
 | `config_invalid` | Configuration rejected (exit code 2) |
 | `sign_in`, `signed_in` | Every sign-in attempt and success |
-| `sign_in_rejected` | Trane rejected the credentials; no more sign-ins until restart |
-| `ledger_reset` | The sign-in ledger was unreadable and was reset to "budget spent" |
+| `sign_in_rejected` | Trane rejected the credentials; they won't be tried again, even after a restart |
+| `ledger_reset` | The sign-in ledger was unreadable and was reset; the next sign-in waits 5 minutes |
 | `poll_failed` | A read failed (`result` and a 200-character `error`) |
 | `changed` | A system state, zone mode, hold, calling or setpoint change (`field`, `zone`, `old`, `new`) |
 | `unknown_value` | A Trane string mapped to `other` (`field`, `raw`) |

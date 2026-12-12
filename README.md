@@ -18,11 +18,12 @@ The thermostat has no local API, so everything goes through Trane's cloud,
 using the unofficial [`nexia`](https://github.com/bdraco/nexia) library. The
 API can change without notice.
 
-**Account safety.** Every start of the watchdog is a password sign-in, and
-repeated sign-ins can lock a Trane Home account. The watchdog records every
-attempt in `/data/logins.json` and refuses a seventh within 24 hours. If Trane
-rejects the password, it stops signing in until it is restarted. Don't run it
-in a restart loop.
+**Account safety.** Failed sign-ins can lock a Trane Home account, so the
+watchdog never retries credentials Trane has rejected, even across restarts:
+it keeps a salted fingerprint of them in `/data/logins.json`, and only changed
+credentials get another attempt. Successful sign-ins aren't capped, but every
+start is one, so attempts are spaced at least 5 minutes apart and an alert
+fires above 24 in a day.
 
 ## Documentation
 

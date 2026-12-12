@@ -45,6 +45,7 @@ def test_alert_rule_uids():
         "trane-telemetry-missing",
         "trane-polls-failing",
         "trane-signin-blocked",
+        "trane-excess-signins",
         "trane-thermostat-offline",
         "trane-zone-cold",
         "trane-heating-behind",

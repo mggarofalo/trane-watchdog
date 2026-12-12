@@ -16,7 +16,7 @@ from nexia.const import BRAND_TRANE, UNIT_FAHRENHEIT
 from nexia.home import LoginFailedException, NexiaHome
 
 from .config import Config
-from .login_guard import CredentialsRejected, LoginGuard
+from .login_guard import CredentialsRejected, LoginGuard, SignInResult
 from .snapshot import Hold, Read, Snapshot, SystemState, ZoneMode, ZoneSnapshot
 
 DEVICE_NAME = "trane-watchdog"
@@ -50,7 +50,7 @@ class NotSignedIn(Exception):
 
 
 class GuardedNexiaHome(NexiaHome):
-    """NexiaHome whose every sign-in is budgeted and classified."""
+    """NexiaHome whose every sign-in is guarded, and its outcome recorded."""
 
     def __init__(self, session: aiohttp.ClientSession, config: Config, guard: LoginGuard) -> None:
         super().__init__(
@@ -70,21 +70,35 @@ class GuardedNexiaHome(NexiaHome):
         _LOGGER.info("Signing in to Trane Home", extra={"event": "sign_in"})
         try:
             await super().login()
-        except (LoginFailedException, ValueError) as exc:
-            self._reject(type(exc).__name__)
-        except aiohttp.ClientResponseError as exc:
-            if 400 <= exc.status < 500:
-                self._reject(f"HTTP {exc.status}")
+        except Exception as exc:
+            if _is_rejection(exc):
+                self._reject(_reason(exc))
+            # No verdict (5xx, timeout, connection error): not a failed sign-in.
+            self._guard.record(SignInResult.ERROR)
             raise
+        self._guard.record(SignInResult.OK)
         _LOGGER.info("Signed in to Trane Home", extra={"event": "signed_in"})
 
     def _reject(self, reason: str) -> None:
-        self._guard.reject()
+        self._guard.record(SignInResult.REJECTED)
         _LOGGER.error(
-            "Trane Home rejected the sign-in; no further sign-in until restart",
+            "Trane Home rejected the sign-in; these credentials won't be tried again",
             extra={"event": "sign_in_rejected", "reason": reason},
         )
         raise CredentialsRejected(f"sign-in rejected ({reason})") from None
+
+
+def _is_rejection(exc: Exception) -> bool:
+    """Anything that isn't clearly the server's fault counts as a rejection."""
+    if isinstance(exc, LoginFailedException | ValueError):
+        return True
+    return isinstance(exc, aiohttp.ClientResponseError) and 400 <= exc.status < 500
+
+
+def _reason(exc: Exception) -> str:
+    if isinstance(exc, aiohttp.ClientResponseError):
+        return f"HTTP {exc.status}"
+    return type(exc).__name__
 
 
 class TraneClient:
@@ -95,8 +109,8 @@ class TraneClient:
 
     async def read(self) -> Read:
         """Read the house once. Raises LoginRefused, NotSignedIn, UnsupportedHouse or I/O errors."""
-        if self._guard.rejected:
-            raise CredentialsRejected("Trane rejected the credentials; restart after fixing them")
+        if self._guard.blocked():
+            raise CredentialsRejected("Trane rejected these credentials; change them and restart")
         home = self._home
         # Without a house id the library would cache a broken update URL.
         if home.mobile_id is None or home.house_id is None:

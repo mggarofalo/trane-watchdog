@@ -17,7 +17,7 @@ from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetr
 from opentelemetry.sdk.resources import Resource
 
 from . import VERSION
-from .login_guard import LoginGuard
+from .login_guard import LoginGuard, SignInResult
 from .poller import Poller, PollResult
 from .snapshot import Hold, SystemState, ZoneMode
 
@@ -72,11 +72,11 @@ class Instruments:
             "trane_compressor_speed_ratio": self._compressor_speed,
             "trane_poll_last_success_timestamp_seconds": self._last_success,
             "trane_login_blocked": self._login_blocked,
-            "trane_logins_last_24h": self._logins_last_24h,
         }
         for name, callback in gauges.items():
             meter.create_observable_gauge(name, callbacks=[callback])
         meter.create_observable_counter("trane_polls_total", callbacks=[self._polls])
+        meter.create_observable_counter("trane_logins_total", callbacks=[self._logins])
 
     # Domain metrics: nothing when the snapshot is stale.
 
@@ -141,13 +141,18 @@ class Instruments:
 
     def _login_blocked(self, _: CallbackOptions) -> Iterable[Observation]:
         try:
-            yield Observation(int(self._guard.blocked()))
-        except OSError:
-            # Ledger unreadable and unwritable: sign-in is refused anyway.
-            yield Observation(1)
+            blocked = self._guard.blocked()
+        except OSError as exc:
+            # Unknown. Sign-in fails on the same error, so Polls Failing reports it.
+            _LOGGER.warning("Sign-in ledger unreadable", extra={"error": type(exc).__name__})
+            blocked = False
+        yield Observation(int(blocked))
 
-    def _logins_last_24h(self, _: CallbackOptions) -> Iterable[Observation]:
+    def _logins(self, _: CallbackOptions) -> Iterable[Observation]:
         try:
-            yield Observation(self._guard.attempts_last_24h())
+            totals = self._guard.totals()
         except OSError as exc:
             _LOGGER.warning("Sign-in ledger unreadable", extra={"error": type(exc).__name__})
+            return
+        for result in SignInResult:
+            yield Observation(totals[result.value], {"result": result.value})

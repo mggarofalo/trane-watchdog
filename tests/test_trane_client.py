@@ -1,4 +1,5 @@
 import asyncio
+import io
 import logging
 from pathlib import Path
 
@@ -12,12 +13,13 @@ from tests.conftest import (
     house_doc,
     thermostat_of,
 )
+from trane_watchdog import logs
 from trane_watchdog.config import Config
 from trane_watchdog.login_guard import (
-    LIMIT,
+    SPACING_SECONDS,
     CredentialsRejected,
-    LoginBudgetExhausted,
     LoginGuard,
+    LoginTooSoon,
 )
 from trane_watchdog.snapshot import Hold, SystemState, ZoneMode
 from trane_watchdog.trane_client import (
@@ -33,9 +35,12 @@ SESSION = "/mobile/session"
 HOUSE = "/mobile/houses/1"
 
 
-def config(tmp_path: Path) -> Config:
+PASSWORD = "pw-never-logged-7f3a"
+
+
+def config(tmp_path: Path, password: str = PASSWORD) -> Config:
     return Config(
-        username="owner@example.invalid", password="pw", poll_interval=120, data_dir=tmp_path
+        username="owner@example.invalid", password=password, poll_interval=120, data_dir=tmp_path
     )
 
 
@@ -148,13 +153,31 @@ def test_two_thermostats_are_unsupported():
 # --- reads and sign-in through the real library code -------------------------
 
 
-def run_client(tmp_path, routes, polls=1, guard=None):
-    """Run `polls` reads against a fake session; return (results, session, guard)."""
+class Clock:
+    def __init__(self, now=1_800_000_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def make_guard(tmp_path, clock, password=PASSWORD):
+    cfg = config(tmp_path, password)
+    return LoginGuard(cfg.ledger_path, cfg.salt_path, cfg.username, cfg.password, clock)
+
+
+def run_client(tmp_path, routes, polls=1, password=PASSWORD, clock=None, advance=SPACING_SECONDS):
+    """Run `polls` reads in one process against a fake session.
+
+    The guard's clock moves `advance` seconds between polls. Returns
+    (results, session, guard).
+    """
     session = FakeSession(routes)
-    guard = guard or LoginGuard(tmp_path / "logins.json")
+    clock = clock or Clock()
+    guard = make_guard(tmp_path, clock, password)
 
     async def go():
-        home = GuardedNexiaHome(session, config(tmp_path), guard)
+        home = GuardedNexiaHome(session, config(tmp_path, password), guard)
         client = TraneClient(home, guard)
         results = []
         for _ in range(polls):
@@ -162,6 +185,7 @@ def run_client(tmp_path, routes, polls=1, guard=None):
                 results.append(await client.read())
             except Exception as exc:  # noqa: BLE001
                 results.append(exc)
+            clock.now += advance
         return results
 
     return asyncio.run(go()), session, guard
@@ -181,7 +205,7 @@ def test_first_read_signs_in_once_and_records_it(tmp_path):
     assert results[0].snapshot.system_state is SystemState.IDLE
     assert results[1].modified is False
     assert session.count(SIGN_IN) == 1
-    assert guard.attempts_last_24h() == 1
+    assert guard.totals() == {"ok": 1, "rejected": 0, "error": 0}
     assert (tmp_path / "nexia.conf").exists()
 
 
@@ -197,7 +221,22 @@ def test_redirect_sign_in_goes_through_the_ledger(tmp_path):
     )
     assert all(not isinstance(r, Exception) for r in results)
     assert session.count(SIGN_IN) == 2
-    assert guard.attempts_last_24h() == 2
+    assert guard.totals()["ok"] == 2
+
+
+def test_redirect_too_soon_after_sign_in_is_refused(tmp_path):
+    results, session, guard = run_client(
+        tmp_path,
+        {
+            SIGN_IN: [(200, SIGN_IN_OK)],
+            SESSION: [(200, SESSION_OK)],
+            HOUSE: [(200, house_doc()), (302, None)],
+        },
+        polls=2,
+        advance=60,
+    )
+    assert isinstance(results[1], LoginTooSoon)
+    assert session.count(SIGN_IN) == 1
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 429])
@@ -205,7 +244,8 @@ def test_rejected_sign_in_latches(tmp_path, status):
     results, session, guard = run_client(tmp_path, {SIGN_IN: [(status, None)]}, polls=3)
     assert all(isinstance(r, CredentialsRejected) for r in results)
     assert session.count(SIGN_IN) == 1
-    assert guard.rejected and guard.blocked()
+    assert guard.blocked()
+    assert guard.totals() == {"ok": 0, "rejected": 1, "error": 0}
 
 
 def test_unsuccessful_sign_in_body_latches(tmp_path):
@@ -213,6 +253,30 @@ def test_unsuccessful_sign_in_body_latches(tmp_path):
     results, session, guard = run_client(tmp_path, {SIGN_IN: [(200, body)]}, polls=2)
     assert all(isinstance(r, CredentialsRejected) for r in results)
     assert session.count(SIGN_IN) == 1
+
+
+def test_latch_survives_restart_and_new_password_gets_one_try(tmp_path):
+    clock = Clock()
+    run_client(tmp_path, {SIGN_IN: [(401, None)]}, clock=clock)
+    # Restart with the same password: nothing is sent.
+    results, session, guard = run_client(tmp_path, {}, polls=2, clock=clock)
+    assert all(isinstance(r, CredentialsRejected) for r in results)
+    assert session.calls == []
+    # Restart with a different, also wrong, password: exactly one attempt.
+    results, session, _ = run_client(
+        tmp_path, {SIGN_IN: [(401, None)]}, polls=3, password="other", clock=clock
+    )
+    assert session.count(SIGN_IN) == 1
+    # Restart with the right password: one attempt, and the latch clears.
+    results, session, guard = run_client(
+        tmp_path,
+        {SIGN_IN: [(200, SIGN_IN_OK)], SESSION: [(200, SESSION_OK)], HOUSE: [(200, house_doc())]},
+        password="right",
+        clock=clock,
+    )
+    assert results[0].modified is True
+    assert not guard.blocked()
+    assert guard.totals() == {"ok": 1, "rejected": 2, "error": 0}
 
 
 def test_server_error_does_not_latch(tmp_path):
@@ -225,10 +289,17 @@ def test_server_error_does_not_latch(tmp_path):
         },
         polls=2,
     )
-    assert not isinstance(results[0], CredentialsRejected)
     assert isinstance(results[0], Exception)
+    assert not isinstance(results[0], CredentialsRejected)
     assert results[1].modified is True
-    assert not guard.rejected
+    assert not guard.blocked()
+    assert guard.totals() == {"ok": 1, "rejected": 0, "error": 1}
+
+
+def test_server_error_still_respects_spacing(tmp_path):
+    results, session, _ = run_client(tmp_path, {SIGN_IN: [(503, None)]}, polls=2, advance=60)
+    assert isinstance(results[1], LoginTooSoon)
+    assert session.count(SIGN_IN) == 1
 
 
 def test_read_error_keeps_session(tmp_path):
@@ -246,23 +317,14 @@ def test_read_error_keeps_session(tmp_path):
     assert session.count(SIGN_IN) == 1
 
 
-def test_budget_exhausted_sends_nothing(tmp_path):
-    guard = LoginGuard(tmp_path / "logins.json")
-    for _ in range(LIMIT):
-        guard.acquire()
-    results, session, _ = run_client(tmp_path, {}, guard=guard)
-    assert isinstance(results[0], LoginBudgetExhausted)
-    assert session.calls == []
-
-
-def test_unwritable_ledger_sends_nothing(tmp_path):
-    ledger_dir = tmp_path / "ro"
-    ledger_dir.mkdir()
-    ledger_dir.chmod(0o500)
+def test_unwritable_data_dir_sends_nothing(tmp_path):
+    data = tmp_path / "ro"
+    data.mkdir()
+    data.chmod(0o500)
     try:
-        results, session, _ = run_client(tmp_path, {}, guard=LoginGuard(ledger_dir / "logins.json"))
+        results, session, _ = run_client(data, {})
     finally:
-        ledger_dir.chmod(0o700)
+        data.chmod(0o700)
     assert isinstance(results[0], OSError)
     assert session.calls == []
 
@@ -275,3 +337,30 @@ def test_read_without_session_is_not_success(tmp_path, monkeypatch):
     results, session, _ = run_client(tmp_path, {})
     assert isinstance(results[0], NotSignedIn)
     assert session.calls == []
+
+
+def test_password_never_logged(tmp_path):
+    """Through the production log setup; nexia itself logs the password at DEBUG."""
+    root = logging.getLogger()
+    saved = (root.handlers[:], root.level)
+    buffer = io.StringIO()
+    logs.setup(buffer)
+    try:
+        run_client(
+            tmp_path,
+            {
+                SIGN_IN: [(503, None), (200, SIGN_IN_OK), (401, None)],
+                SESSION: [(200, SESSION_OK)],
+                HOUSE: [(200, house_doc()), (302, None)],
+            },
+            polls=3,
+        )
+    finally:
+        root.handlers[:], level = saved
+        root.setLevel(level)
+        for name in logs.QUIET_LOGGERS:
+            logging.getLogger(name).setLevel(logging.NOTSET)
+    output = buffer.getvalue()
+    assert '"event": "sign_in_rejected"' in output
+    assert '"event": "signed_in"' in output
+    assert PASSWORD not in output

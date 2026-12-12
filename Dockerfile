@@ -26,7 +26,8 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     TRANE_DATA_DIR=/data
 
-# The sign-in ledger lives here, so the daily sign-in budget survives restarts.
+# The sign-in ledger lives here, so sign-in spacing and the rejection latch
+# survive restarts.
 VOLUME ["/data"]
 
 # No ports and no HEALTHCHECK: nothing listens. A stuck poll loop shows up in

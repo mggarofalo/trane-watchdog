@@ -4,7 +4,7 @@ import logging
 import pytest
 
 from tests.helpers import snapshot, zone
-from trane_watchdog.login_guard import CredentialsRejected, LoginBudgetExhausted
+from trane_watchdog.login_guard import CredentialsRejected, LoginTooSoon
 from trane_watchdog.poller import Poller, PollResult
 from trane_watchdog.snapshot import Read
 
@@ -47,7 +47,7 @@ def test_results_and_counts():
         ok(),
         ok(modified=False),
         RuntimeError("boom"),
-        LoginBudgetExhausted("full"),
+        LoginTooSoon("full"),
         CredentialsRejected("no"),
     )
     assert poll(p, 5) == [

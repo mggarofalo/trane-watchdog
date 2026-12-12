@@ -22,6 +22,7 @@ def test_defaults():
     assert config.poll_interval == 120
     assert config.ledger_path == Path("/data/logins.json")
     assert config.state_file == Path("/data/nexia.conf")
+    assert config.salt_path == Path("/data/login.salt")
 
 
 def test_no_configuration():

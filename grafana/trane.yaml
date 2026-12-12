@@ -94,9 +94,41 @@ groups:
         execErrState: Error
         for: 0s
         annotations:
-          title: trane-watchdog stopped signing in to Trane Home
-          summary: Either Trane rejected the password, or the watchdog used its 6 sign-ins for the last 24 hours. It won't try again until that clears, to protect the account from lockout.
-          next_step: Look for sign_in_rejected in docker compose logs trane-watchdog. If the password is wrong, fix it in compose.yaml, then docker compose up -d once; do not restart repeatedly. If the budget is used up, wait.
+          title: Trane Home rejected trane-watchdog's credentials
+          summary: The watchdog won't sign in with these credentials again, even after a restart, to protect the account from lockout. Nothing is being read from the thermostat.
+          next_step: Check the sign_in_rejected line in docker compose logs trane-watchdog, fix TRANE_USERNAME or TRANE_PASSWORD in compose.yaml, then docker compose up -d once. Changed credentials get one attempt.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-excess-signins
+        title: Excess Trane Sign-ins
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 86400, to: 0}
+            datasourceUid: prometheus
+            model:
+              # The counter is kept in the watchdog's ledger, so restarts don't
+              # reset it. One sign-in per start is normal; many mean a restart
+              # loop or sessions that Trane keeps ending.
+              expr: sum(increase(trane_logins_total{job="trane-watchdog",result="ok"}[24h]))
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [24]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          title: trane-watchdog signed in {{ humanize $values.A.Value }} times in 24 hours
+          summary: Many successful sign-ins to Trane Home in a day. The container may be restarting in a loop, or Trane may be ending sessions early. Frequent sign-ins could draw attention to the account.
+          next_step: docker compose ps and docker compose logs trane-watchdog in ~/docker/trane-watchdog; look for restarts and for sign_in lines after 302 redirects.
           dashboard_url: /d/trane-watchdog
         labels:
           severity: warning

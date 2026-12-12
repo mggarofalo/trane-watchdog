@@ -36,6 +36,10 @@ class Config:
         return self.data_dir / "logins.json"
 
     @property
+    def salt_path(self) -> Path:
+        return self.data_dir / "login.salt"
+
+    @property
     def state_file(self) -> Path:
         return self.data_dir / "nexia.conf"
 

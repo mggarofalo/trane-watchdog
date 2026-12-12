@@ -14,7 +14,7 @@ the collector credential.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | yes | | The collector's base URL, e.g. `http://<collector-host>:4318`; metrics go to `/v1/metrics` under it |
 | `OTEL_EXPORTER_OTLP_HEADERS` | yes | | `Authorization=Basic <token>`, from `scripts/add-app.sh trane-watchdog` in the observability stack |
 | `TRANE_POLL_INTERVAL` | no | `120` | Seconds between reads of the house; a whole number, at least `60` |
-| `TRANE_DATA_DIR` | no | `/data` | Where the sign-in ledger (`logins.json`) and the library's device id (`nexia.conf`) are kept |
+| `TRANE_DATA_DIR` | no | `/data` | Where the sign-in ledger (`logins.json`), its fingerprint salt (`login.salt`, mode 600) and the library's device id (`nexia.conf`) are kept |
 
 A required value that contains `CHANGE_ME` is treated as unset, so an unedited
 Compose template stops with `TRANE_PASSWORD still holds the CHANGE_ME
@@ -24,7 +24,8 @@ Fixed values, not configurable:
 
 - brand `trane` and device name `trane-watchdog` (how the session appears in
   Trane Home);
-- at most 6 sign-ins in any 24 hours;
+- sign-in attempts at least 300 seconds apart, and never again with credentials
+  Trane rejected;
 - metrics export every 60 seconds, with `service.name=trane-watchdog` and
   `service.instance.id=homelab`.
 

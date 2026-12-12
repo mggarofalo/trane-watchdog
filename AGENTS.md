@@ -27,7 +27,7 @@ openspec validate --all --strict
 `docs/development.md` maps each file to its job. In short: `trane_client.py` is
 the only module that imports `nexia` and `telemetry.py` the only one that
 imports OpenTelemetry; `snapshot.py` holds the closed enums between them;
-`login_guard.py` budgets every sign-in; `poller.py` runs the loop. The metric
+`login_guard.py` spaces every sign-in and latches rejected credentials; `poller.py` runs the loop. The metric
 names are a contract (`openspec/specs/telemetry-contract/spec.md`) that the
 Grafana files in `grafana/` depend on.
 

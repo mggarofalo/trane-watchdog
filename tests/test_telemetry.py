@@ -3,7 +3,7 @@ from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from tests.helpers import snapshot, zone
 from trane_watchdog import telemetry
-from trane_watchdog.login_guard import LIMIT, LoginGuard
+from trane_watchdog.login_guard import SPACING_SECONDS, LoginGuard, LoginTooSoon, SignInResult
 from trane_watchdog.poller import Poller
 from trane_watchdog.snapshot import Hold, Read, SystemState, ZoneMode
 
@@ -20,13 +20,13 @@ ALL_METRICS = {
     "trane_poll_last_success_timestamp_seconds",
     "trane_polls_total",
     "trane_login_blocked",
-    "trane_logins_last_24h",
+    "trane_logins_total",
 }
 HEALTH = {
     "trane_poll_last_success_timestamp_seconds",
     "trane_polls_total",
     "trane_login_blocked",
-    "trane_logins_last_24h",
+    "trane_logins_total",
 }
 ALLOWED_LABELS = {"zone", "kind", "mode", "hold", "state", "result"}
 
@@ -52,7 +52,9 @@ class Harness:
         import asyncio
 
         self.clock = Clock()
-        self.guard = LoginGuard(tmp_path / "logins.json", self.clock)
+        self.guard = LoginGuard(
+            tmp_path / "logins.json", tmp_path / "login.salt", "owner", "pw", self.clock
+        )
         self.poller = Poller(Reader(snap or snapshot()), 120, clock=self.clock)
         self.reader = InMemoryMetricReader()
         self.provider = telemetry.meter_provider([self.reader])
@@ -141,7 +143,8 @@ def test_before_first_success_only_health(h):
     assert set(metrics) == HEALTH
     assert h.points("trane_poll_last_success_timestamp_seconds") == {(): h.clock.now}
     assert h.points("trane_login_blocked") == {(): 0}
-    assert h.points("trane_logins_last_24h") == {(): 0}
+    logins = {dict(k)["result"]: v for k, v in h.points("trane_logins_total").items()}
+    assert logins == {"ok": 0, "rejected": 0, "error": 0}
 
 
 def test_stale_data_stops(h):
@@ -159,13 +162,50 @@ def test_polls_counter(h):
     assert h.collect()["trane_polls_total"].data.is_monotonic
 
 
-def test_login_metrics(h):
-    for _ in range(LIMIT):
+def logins(h):
+    return {dict(k)["result"]: v for k, v in h.points("trane_logins_total").items()}
+
+
+def test_login_counts_by_result(h):
+    for result in (SignInResult.OK, SignInResult.ERROR, SignInResult.OK):
         h.guard.acquire()
-    assert h.points("trane_logins_last_24h") == {(): LIMIT}
-    assert h.points("trane_login_blocked") == {(): 1}
+        h.guard.record(result)
+        h.clock.now += SPACING_SECONDS
+    assert logins(h) == {"ok": 2, "rejected": 0, "error": 1}
+    assert h.collect()["trane_logins_total"].data.is_monotonic
+    assert h.points("trane_login_blocked") == {(): 0}
+
+
+def test_login_count_survives_restart(tmp_path):
+    first = Harness(tmp_path)
+    for _ in range(3):
+        first.guard.acquire()
+        first.guard.record(SignInResult.OK)
+        first.clock.now += SPACING_SECONDS
+    first.provider.shutdown()
+    second = Harness(tmp_path)
+    second.clock.now = first.clock.now
+    second.guard.acquire()
+    second.guard.record(SignInResult.OK)
+    assert logins(second)["ok"] == 4
+    second.provider.shutdown()
+
+
+def test_spacing_refusal_is_not_blocked(h):
+    h.guard.acquire()
+    h.guard.record(SignInResult.OK)
+    h.clock.now += 100
+    try:
+        h.guard.acquire()
+    except LoginTooSoon:
+        pass
+    else:
+        raise AssertionError("expected LoginTooSoon")
+    assert h.points("trane_login_blocked") == {(): 0}
 
 
 def test_rejection_sets_blocked(h):
-    h.guard.reject()
+    h.guard.acquire()
+    h.guard.record(SignInResult.REJECTED)
     assert h.points("trane_login_blocked") == {(): 1}
+    assert logins(h)["rejected"] == 1

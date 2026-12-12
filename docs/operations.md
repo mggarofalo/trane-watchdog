@@ -31,9 +31,18 @@ A healthy start logs `sign_in`, then `signed_in`, then nothing until something
 changes. Within two minutes `trane_zone_temperature_fahrenheit` appears in
 Prometheus.
 
-**Don't restart it in a loop.** Each start is a password sign-in, and the
-watchdog allows 6 in any 24 hours. Change the config, then `docker compose up
--d` once.
+**Don't restart it in a loop.** Each start is a password sign-in. The
+watchdog spaces sign-ins at least 5 minutes apart and never retries credentials
+Trane rejected, but a loop still signs in up to 12 times an hour. Change the
+config, then `docker compose up -d` once.
+
+**Sign-in rules.** Every attempt is written to `data/logins.json` before it is
+made, with its outcome afterwards: `ok`, `rejected` (wrong credentials) or
+`error` (Trane gave no verdict). After a rejection, a salted fingerprint of the
+credentials is stored there too (the salt is `data/login.salt`), so the same
+username and password are never sent again, even after a restart. Fix them in
+`compose.yaml` and the new ones get one attempt; a success clears the latch.
+Deleting `data/` forgets all of this, so don't.
 
 ## Grafana files
 
@@ -47,7 +56,8 @@ written for the observability stack's conventions. Install them as:
 |---|---|---|
 | Trane Telemetry Missing | no metrics at all for 15 minutes | warning |
 | Trane Polls Failing | no successful read for 30 minutes | warning |
-| Trane Sign-in Blocked | the password was rejected or the daily budget is spent | warning |
+| Trane Sign-in Blocked | Trane rejected the current credentials | warning |
+| Excess Trane Sign-ins | more than 24 successful sign-ins in 24 hours | warning |
 | Trane Thermostat Offline | Trane reports the thermostat not connected for 30 minutes | warning |
 | Trane Zone Cold | a zone below 50 °F for 20 minutes | critical |
 | Trane Heating Behind | a heat or auto zone more than 3 °F under its heat setpoint for 2 hours | critical |
@@ -60,10 +70,10 @@ the first deploy, and adjust the thresholds or alerts if an answer surprises:
 1. **Series names.** In Grafana's Explore, search for `trane_`. Expect exactly
    the names in [Metrics](metrics.md), with no doubled `_total` and no unit
    suffix.
-2. **Session lifetime.** Watch `trane_logins_last_24h` and the `sign_in` log
-   lines for 48 hours. One sign-in per start is expected; more mean Trane ends
-   sessions and the library is signing in again. If that approaches 6 a day,
-   raise it before the budget blocks reads.
+2. **Session lifetime.** Watch `trane_logins_total{result="ok"}` and the
+   `sign_in` log lines for 48 hours. One sign-in per start is expected; more
+   mean Trane ends sessions and the library is signing in again. If that comes
+   near 24 a day, the Excess Sign-ins threshold needs revisiting.
 3. **The phone app.** Check whether the Trane Home app stays signed in while
    the watchdog runs, and whether signing in on the phone makes the watchdog
    sign in again.
@@ -79,8 +89,8 @@ the first deploy, and adjust the thresholds or alerts if an answer surprises:
 | Symptom | Look for | Do |
 |---|---|---|
 | Exits at once with code 2 | `config_invalid` | Fix the named variable |
-| `trane_login_blocked` is 1 | `sign_in_rejected` | Fix the password, then `docker compose up -d` once |
-| `trane_login_blocked` is 1, no rejection | `trane_logins_last_24h` is 6 | Wait for the oldest attempt to age out; find what caused the sign-ins |
+| `trane_login_blocked` is 1 | `sign_in_rejected` | Fix the username or password, then `docker compose up -d` once; changed credentials get one attempt |
+| Polls are `auth`, `trane_login_blocked` is 0 | `poll_failed` with `LoginTooSoon` | Normal for up to 5 minutes after a restart or failed sign-in; it retries by itself |
 | Polls fail with `PermissionError` | `poll_failed` | `sudo chown 10001:10001 data` |
 | Polls fail with `UnsupportedHouse` | `poll_failed` | The watchdog supports one thermostat in Fahrenheit only |
 | A metric shows `other` | `unknown_value` with the raw string | Add the string to the mapping in `trane_client.py` (an OpenSpec change) |
