@@ -20,6 +20,8 @@ def test_failure_is_logged_not_raised(caplog):
     with caplog.at_level(logging.WARNING):
         asyncio.run(Notifier(session, URL).send("t", "b"))
     assert [r.event for r in caplog.records] == ["notice_failed"]
+    assert caplog.records[0].error == "HTTP 503"
+    assert "topic" not in caplog.text
 
 
 def test_no_url_sends_nothing():

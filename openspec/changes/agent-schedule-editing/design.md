@@ -108,7 +108,9 @@ the owner's current Away setpoint of 85.
 
 **Limits.**
 - Writes: 6 POSTs to `set_active_schedule` in any rolling 24 h, counted from
-  the audit file, so the count survives a restart. Reverts are not counted.
+  the audit file, so the count survives a restart. A `sending` line is fsynced
+  before each POST, so a crash mid-write still counts. Reverts are not
+  counted.
 - Reads: 30 schedule reads per rolling hour, in memory.
 - One cloud job at a time, through the lock.
 

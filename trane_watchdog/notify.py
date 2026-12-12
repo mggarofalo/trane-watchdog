@@ -6,8 +6,6 @@ import logging
 
 import aiohttp
 
-from .logs import describe
-
 TIMEOUT_SECONDS = 10
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,7 +29,14 @@ class Notifier:
                 timeout=aiohttp.ClientTimeout(total=TIMEOUT_SECONDS),
             ) as response:
                 response.raise_for_status()
+        except aiohttp.ClientResponseError as exc:
+            # Its text holds the URL, and the URL holds the topic: log the status only.
+            _LOGGER.warning(
+                "Notice not delivered",
+                extra={"event": "notice_failed", "error": f"HTTP {exc.status}"},
+            )
         except Exception as exc:  # noqa: BLE001 - a lost notice must not change a write's result
             _LOGGER.warning(
-                "Notice not delivered", extra={"event": "notice_failed", "error": describe(exc)}
+                "Notice not delivered",
+                extra={"event": "notice_failed", "error": type(exc).__name__},
             )

@@ -110,7 +110,7 @@ def test_write_saved():
 
 @pytest.mark.parametrize(
     ("error", "expired"),
-    [(SessionExpired("HTTP 302"), True), (CloudError("HTTP 422"), False)],
+    [(SessionExpired("HTTP 302"), True), (CloudError(422), False)],
 )
 def test_write_not_sent(error, expired):
     sc, _ = client(FakeRequests([error], []))
@@ -136,6 +136,8 @@ def test_write_refused_in_reply():
     [
         ([aiohttp.ServerDisconnectedError()], []),
         ([TimeoutError()], []),
+        ([CloudError(502)], []),
+        ([ValueError("Expecting value: line 1")], []),
         ([ACCEPTED], [None] * 20),
         ([ACCEPTED], [aiohttp.ClientConnectionError()]),
         ([ACCEPTED], [{"status": "success", "options": {"message": "Something else"}}]),

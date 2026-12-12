@@ -56,7 +56,7 @@ Under one hold of the cloud lock, `apply_schedule` SHALL re-read the live schedu
 - **THEN** the result is `unknown` and the write is not sent again
 
 ### Requirement: No retries
-A write SHALL never be retried. Each `polling_path` SHALL be polled every 3 seconds for at most 45 seconds, a `null` body meaning "not ready yet". A timeout or connection error after the write POST may have been sent SHALL give `unknown`.
+A write SHALL never be retried. Each `polling_path` SHALL be polled every 3 seconds for at most 45 seconds, a `null` body meaning "not ready yet". A timeout, connection error, HTTP 5xx or unreadable reply once the write POST may have been sent SHALL give `unknown`. A write SHALL run to its end even if the agent's request is cancelled.
 
 #### Scenario: Polling times out
 - **WHEN** the write's `polling_path` returns `null` for 45 seconds
@@ -85,7 +85,7 @@ Before posting a write, the watchdog SHALL write a snapshot to `$TRANE_DATA_DIR/
 - **THEN** the pre-write schedule is posted, and the result is `applied` once the read-back matches
 
 ### Requirement: Kill switch
-While the file `$TRANE_DATA_DIR/writes-disabled` exists, every `apply_schedule` and `revert_schedule` SHALL return `refused` without contacting Trane. The file SHALL be checked before every write, so no restart is needed.
+While the file `$TRANE_DATA_DIR/writes-disabled` exists, every `apply_schedule` and `revert_schedule` SHALL return `refused` and post nothing. The file SHALL be checked when the call starts and again just before the POST, so no restart is needed.
 
 #### Scenario: Kill switch touched
 - **WHEN** the owner creates `writes-disabled` in the data directory while the watchdog runs
@@ -93,6 +93,10 @@ While the file `$TRANE_DATA_DIR/writes-disabled` exists, every `apply_schedule` 
 
 ### Requirement: Rate limits
 The watchdog SHALL send at most 6 POSTs to `set_active_schedule` from `apply_schedule` in any rolling 24 hours. They SHALL be counted from the audit file, so the count survives a restart; reverts don't count. It SHALL make at most 30 schedule reads (`get_active_schedule` jobs) in any rolling hour. Over either limit, the call SHALL return `refused` without contacting Trane.
+
+#### Scenario: Process killed mid-write
+- **WHEN** the process dies after an apply's POST and before its result line
+- **THEN** the `sending` line still counts that write toward the 6
 
 #### Scenario: Seventh write in a day
 - **WHEN** 6 applies have posted in the last 24 hours and an agent applies a seventh change
@@ -122,11 +126,18 @@ Every schedule request, including each `polling_path` GET, SHALL go only to `htt
 - **THEN** that URL is never requested, `get_schedule` reports an error, and `apply_schedule` returns `failed` without posting
 
 ### Requirement: Audit and notices
-Every `apply_schedule` and `revert_schedule` that reaches a decision SHALL append one JSON line to `$TRANE_DATA_DIR/schedule-audit.jsonl` and log one `schedule_write` line. Each entry SHALL hold the time, tool, zone, reason, result, versions, snapshot id and diff. After every call that sent a POST, the watchdog SHALL post a plain-text notice with the same facts to `TRANE_NTFY_URL`. A failed notice SHALL be logged and SHALL NOT change the result.
+Every `apply_schedule` and `revert_schedule` that reaches a decision SHALL append one result line and log one `schedule_write` line. Each entry SHALL hold the time, tool, zone, reason, result, versions, snapshot id and diff. After every call that sent a POST, the watchdog SHALL post a plain-text notice with the same facts to `TRANE_NTFY_URL`. A failed notice SHALL be logged and SHALL NOT change the result.
 
 #### Scenario: Applied write
 - **WHEN** an apply returns `applied`
 - **THEN** the audit file gains one line with `result` `applied`, and one notice is posted to `TRANE_NTFY_URL`
+
+### Requirement: Intent recorded before each write
+Before each write POST, the watchdog SHALL append and fsync a `sending` line to `$TRANE_DATA_DIR/schedule-audit.jsonl`, and SHALL post nothing if it can't.
+
+#### Scenario: Audit not writable
+- **WHEN** the `sending` line can't be written
+- **THEN** the result is `refused` and no POST is sent
 
 ### Requirement: Schedule only
 The schedule tools SHALL change only the zone's weekly schedule. They SHALL NOT change holds, resume the schedule, or change mode or fan. When the zone's hold is `hold`, `preview_schedule` and `apply_schedule` SHALL add a warning that the zone holds a temperature and the schedule takes effect only after the hold ends.

@@ -91,6 +91,17 @@ def test_write_count_survives_restart_and_rolls_off(tmp_path):
     ]
 
 
+def test_sending_line_then_result_counts_once(tmp_path):
+    store = ScheduleStore(tmp_path, Clock())
+    store.append_audit({"tool": "apply", "phase": "sending", "posted": True, "snapshot_id": "a"})
+    assert store.posted_applies_last_day() == 1
+    store.append_audit({"tool": "apply", "phase": "result", "posted": True, "snapshot_id": "a"})
+    assert store.posted_applies_last_day() == 1
+    store.append_audit({"tool": "apply", "phase": "sending", "posted": True, "snapshot_id": "b"})
+    store.append_audit({"tool": "apply", "phase": "result", "posted": False, "snapshot_id": "b"})
+    assert store.posted_applies_last_day() == 1
+
+
 def test_damaged_audit_line_counts_as_a_write(tmp_path):
     (tmp_path / "schedule-audit.jsonl").write_text("not json\n")
     assert ScheduleStore(tmp_path, Clock()).posted_applies_last_day() == 1

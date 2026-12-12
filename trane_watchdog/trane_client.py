@@ -71,6 +71,10 @@ class UntrustedUrl(Exception):
 class CloudError(Exception):
     """Trane answered a schedule request with an HTTP error status."""
 
+    def __init__(self, status: int) -> None:
+        super().__init__(f"HTTP {status} on a schedule request")
+        self.status = status
+
 
 class GuardedNexiaHome(NexiaHome):
     """NexiaHome whose every sign-in is guarded, and its outcome recorded."""
@@ -216,7 +220,7 @@ class CloudRequests:
                 raise SessionExpired(f"HTTP {response.status} on a schedule request")
             _check_trusted(str(response.url))
             if response.status >= 400:
-                raise CloudError(f"HTTP {response.status} on a schedule request")
+                raise CloudError(response.status)
             return await response.json(content_type=None)
 
 

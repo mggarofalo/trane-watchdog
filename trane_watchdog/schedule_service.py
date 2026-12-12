@@ -240,6 +240,15 @@ class ScheduleService:
         self, zone: str, groups: Sequence[GroupInput], base_version: str, reason: str
     ) -> WriteOutcome:
         self._known_zone(zone)
+        return await _uncancellable(self._apply_call(zone, groups, base_version, reason))
+
+    async def revert(self, zone: str, snapshot_id: str | None) -> WriteOutcome:
+        self._known_zone(zone)
+        return await _uncancellable(self._revert_call(zone, snapshot_id))
+
+    async def _apply_call(
+        self, zone: str, groups: Sequence[GroupInput], base_version: str, reason: str
+    ) -> WriteOutcome:
         async with self._writing:
             write = _Write("apply", zone, reason, warnings=self._warnings(zone))
             try:
@@ -251,8 +260,7 @@ class ScheduleService:
             await self._finish(write, outcome)
             return outcome
 
-    async def revert(self, zone: str, snapshot_id: str | None) -> WriteOutcome:
-        self._known_zone(zone)
+    async def _revert_call(self, zone: str, snapshot_id: str | None) -> WriteOutcome:
         async with self._writing:
             try:
                 snapshot = self._store.load_snapshot(zone, snapshot_id)
@@ -423,6 +431,23 @@ class ScheduleService:
             )
         except OSError as exc:
             raise _Ended(WriteResult.REFUSED, f"snapshot not saved: {describe(exc)}") from None
+        # Checked again: the lock wait and the read can take a while.
+        if self._store.writes_disabled():
+            raise _Ended(WriteResult.REFUSED, "writes are disabled by the writes-disabled file")
+        try:
+            # Recorded before the POST, so the write cap counts it even if the
+            # process dies before the result line.
+            self._store.append_audit(
+                {
+                    "tool": write.tool,
+                    "zone": write.zone,
+                    "phase": "sending",
+                    "posted": True,
+                    "snapshot_id": write.snapshot_id,
+                }
+            )
+        except OSError as exc:
+            raise _Ended(WriteResult.REFUSED, f"audit not written: {describe(exc)}") from None
         client = self._schedule_client(requests)
         write.posted = True
         try:
@@ -464,6 +489,7 @@ class ScheduleService:
     async def _finish(self, write: _Write, outcome: WriteOutcome) -> None:
         self.counts[outcome.result] += 1
         entry = {
+            "phase": "result",
             "tool": write.tool,
             "zone": write.zone,
             "reason": write.reason[:200],
@@ -510,3 +536,12 @@ def _notice(write: _Write, outcome: WriteOutcome) -> str:
         *(outcome.diff or ["(no changes)"]),
     ]
     return "\n".join(lines)
+
+
+async def _uncancellable(coro):
+    """Run a write to its end even if the caller goes away.
+
+    A client timeout or disconnect cancels the MCP request; the POST, the
+    read-back, the audit line and the notice must still happen.
+    """
+    return await asyncio.shield(asyncio.ensure_future(coro))

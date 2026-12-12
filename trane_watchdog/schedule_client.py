@@ -12,8 +12,6 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
-import aiohttp
-
 from .trane_client import CloudError, ScheduleEndpoints, SessionExpired, UntrustedUrl
 
 POLL_EVERY_SECONDS = 3
@@ -83,10 +81,15 @@ class ScheduleClient:
             reply = await self._requests.post_json(endpoints.write_url, wire)
         except SessionExpired as exc:
             raise NotSent(str(exc), session_expired=True) from None
-        except (CloudError, UntrustedUrl) as exc:
+        except UntrustedUrl as exc:
+            # Checked before anything is sent.
             raise NotSent(str(exc), session_expired=False) from None
-        except (TimeoutError, aiohttp.ClientError) as exc:
-            # The request may have reached Trane before the connection broke.
+        except CloudError as exc:
+            if exc.status >= 500:
+                # A gateway error can come after Trane queued the job.
+                raise OutcomeUnknown(str(exc)) from None
+            raise NotSent(str(exc), session_expired=False) from None
+        except Exception as exc:  # noqa: BLE001 - a broken reply or connection leaves it in doubt
             raise OutcomeUnknown(f"write request interrupted: {type(exc).__name__}") from None
         try:
             options = await self._poll(_polling_path(reply))

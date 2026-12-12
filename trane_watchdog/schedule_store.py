@@ -133,7 +133,9 @@ class ScheduleStore:
     def posted_applies_last_day(self) -> int:
         """Applies that sent a write POST in the last 24 h, from the audit file.
 
-        An unreadable line counts as a write, so damage can only tighten the cap.
+        A write's `sending` line is written before its POST and its result line
+        after; the last line for a snapshot id decides. An unreadable line
+        counts as a write, so damage can only tighten the cap.
         """
         path = self._data_dir / AUDIT
         try:
@@ -141,16 +143,19 @@ class ScheduleStore:
         except FileNotFoundError:
             return 0
         since = self._clock() - DAY_SECONDS
-        count = 0
-        for line in lines:
+        damaged = 0
+        posted: dict[object, bool] = {}
+        for index, line in enumerate(lines):
             if not line.strip():
                 continue
             try:
                 entry = json.loads(line)
                 recent = float(entry["t"]) > since
-                counts = entry.get("tool") == "apply" and entry.get("posted") is True
+                is_apply = entry.get("tool") == "apply"
+                key = entry.get("snapshot_id") or ("line", index)
             except (ValueError, KeyError, TypeError, AttributeError):
-                count += 1
+                damaged += 1
                 continue
-            count += recent and counts
-        return count
+            if recent and is_apply:
+                posted[key] = entry.get("posted") is True
+        return damaged + sum(posted.values())

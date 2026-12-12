@@ -173,9 +173,11 @@ class Harness:
     def apply(self, groups, base_version, name="Basement", reason="owner asked"):
         return self.run(self.service.apply(name, groups, base_version, reason))
 
-    def audit(self):
+    def audit(self, phase="result"):
+        """Audit lines; result lines only unless phase is None."""
         path = self.data / "schedule-audit.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()]
+        lines = [json.loads(line) for line in path.read_text().splitlines()]
+        return [e for e in lines if phase is None or e.get("phase") == phase]
 
 
 def as_input(groups):
@@ -424,8 +426,74 @@ def test_session_expired_on_write_is_refused_and_not_counted(h):
     h.trane.on_write = "expired"
     outcome = h.apply(away_heat(view, 63), view.version)
     assert outcome.result is WriteResult.REFUSED
-    assert h.audit()[-1]["posted"] is False
+    lines = [(e["phase"], e["posted"]) for e in h.audit(phase=None)]
+    assert lines == [("sending", True), ("result", False)]
     assert h.store.posted_applies_last_day() == 0
+
+
+def test_sending_line_precedes_the_post_and_counts_if_the_process_dies(h, monkeypatch):
+    view = h.get()
+    seen = []
+    original = h.trane.post_json
+
+    async def die_on_write(url, payload):
+        if "set_active" in url:
+            seen.append([e["phase"] for e in h.audit(phase=None)])
+            raise SystemExit("process killed")
+        return await original(url, payload)
+
+    monkeypatch.setattr(h.trane, "post_json", die_on_write)
+    with pytest.raises(SystemExit):
+        h.apply(away_heat(view, 63), view.version)
+    assert seen == [["sending"]]
+    assert h.store.posted_applies_last_day() == 1
+
+
+def test_kill_switch_touched_during_the_read_stops_the_post(h, monkeypatch):
+    view = h.get()
+    original = h.trane.post_json
+
+    async def touch_during_read(url, payload):
+        if "get_active" in url:
+            (h.data / "writes-disabled").touch()
+        return await original(url, payload)
+
+    monkeypatch.setattr(h.trane, "post_json", touch_during_read)
+    outcome = h.apply(away_heat(view, 63), view.version)
+    assert outcome.result is WriteResult.REFUSED
+    assert h.trane.writes() == []
+
+
+def test_audit_failure_before_post_refuses(h, monkeypatch):
+    view = h.get()
+
+    def broken(entry):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(h.store, "append_audit", broken)
+    outcome = h.apply(away_heat(view, 63), view.version)
+    assert outcome.result is WriteResult.REFUSED
+    assert h.trane.writes() == []
+
+
+def test_cancelled_caller_does_not_stop_the_write(h):
+    view = h.get()
+    groups = away_heat(view, 63)
+
+    async def go():
+        call = asyncio.create_task(h.service.apply("Basement", groups, view.version, "r"))
+        await asyncio.sleep(0)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+        # The write goes on to the end on its own.
+        for _ in range(50):
+            await asyncio.sleep(0)
+
+    asyncio.run(go())
+    assert len(h.trane.writes()) == 1
+    assert h.audit()[-1]["result"] == "applied"
+    assert h.notifier.sent
 
 
 def test_snapshot_failure_is_refused_without_post(h, monkeypatch):
