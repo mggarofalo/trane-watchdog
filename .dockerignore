@@ -1,0 +1,4 @@
+*
+!requirements.lock
+!trane_watchdog/
+**/__pycache__

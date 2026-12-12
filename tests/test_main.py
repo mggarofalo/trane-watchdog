@@ -50,3 +50,17 @@ def test_otlp_reader_exports_every_60_seconds(monkeypatch):
         assert reader._exporter._endpoint == "http://collector.invalid:4318/v1/metrics"
     finally:
         reader.shutdown()
+
+
+def test_compose_template_holds_only_placeholders():
+    text = (ROOT / "compose.yaml").read_text()
+    for name in (
+        "TRANE_USERNAME",
+        "TRANE_PASSWORD",
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_HEADERS",
+    ):
+        [line] = [line for line in text.splitlines() if line.strip().startswith(f"{name}:")]
+        assert "CHANGE_ME" in line, name
+    assert "image: ghcr.io/mggarofalo/trane-watchdog:0.1" in text
+    assert "ports:" not in text
