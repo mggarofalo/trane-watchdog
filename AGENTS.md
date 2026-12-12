@@ -27,7 +27,9 @@ openspec validate --all --strict
 `docs/development.md` maps each file to its job. In short: `trane_client.py` is
 the only module that imports `nexia` and `telemetry.py` the only one that
 imports OpenTelemetry; `snapshot.py` holds the closed enums between them;
-`login_guard.py` spaces every sign-in and latches rejected credentials; `poller.py` runs the loop. The metric
+`login_guard.py` spaces every sign-in and latches rejected credentials; `poller.py` runs the loop.
+Schedule editing for agents is `schedule*.py`, `notify.py` and `mcp_server.py`
+(`docs/agent-access.md`); it borrows the poller's session and never signs in. The metric
 names are a contract (`openspec/specs/telemetry-contract/spec.md`) that the
 Grafana files in `grafana/` depend on.
 
@@ -48,6 +50,9 @@ Grafana files in `grafana/` depend on.
 - **Never contact the Trane cloud from a test or a dev session.** Repeated
   sign-ins can lock the owner's Trane Home account. Tests run on the scrubbed
   fixtures in `tests/fixtures/`.
+- **Never run `scripts/live_schedule_check.py`** and never call a schedule
+  tool against the real watchdog. They write the owner's thermostat; the
+  owner runs them.
 - **Never call a `nexia` setter** (anything that changes a setpoint, mode,
   fan, hold or preset) unless an OpenSpec change names it.
 - **Never send telemetry to the real OTLP collector** from a test.

@@ -17,15 +17,23 @@ openspec validate --all --strict
 The tests never reach the network: an autouse fixture in `tests/conftest.py`
 makes every socket connection fail. Reads and sign-ins run through the real
 `nexia` code against a fake aiohttp session, and the house data comes from the
-scrubbed fixture `tests/fixtures/house.json` (its provenance is in
-`tests/fixtures/README.md`). Never point a test or a dev run at the real Trane
+scrubbed fixtures `tests/fixtures/house.json` and `schedule.json` (their
+provenance is in `tests/fixtures/README.md`). Schedule tests run against a
+fake Trane; the MCP tests drive the real Starlette app in-process. Never point a test or a dev run at the real Trane
 cloud: repeated sign-ins can lock the owner's account.
 
 | File | Responsibility |
 |---|---|
 | `trane_watchdog/config.py` | Environment variables and fail-fast validation |
 | `trane_watchdog/snapshot.py` | Snapshot types, closed enums, change diff |
-| `trane_watchdog/trane_client.py` | The only `nexia` importer: guarded sign-in, reads (one at a time, under the cloud lock), mapping to a snapshot |
+| `trane_watchdog/trane_client.py` | The only `nexia` importer: guarded sign-in, reads (one at a time, under the cloud lock), mapping to a snapshot, and `CloudRequests` for schedule requests (trusted hosts, no redirects, never a sign-in) |
+| `trane_watchdog/schedule.py` | Schedule shape, wire codec, version, validation, diff (pure) |
+| `trane_watchdog/schedule_client.py` | Schedule POST-and-poll on `CloudRequests` |
+| `trane_watchdog/schedule_store.py` | Snapshots, the audit file, the kill switch |
+| `trane_watchdog/schedule_service.py` | Schedule policy: envelope, limits, conflicts, snapshot, read-back, revert, audit, notices |
+| `trane_watchdog/notify.py` | ntfy notices on their own HTTP session |
+| `trane_watchdog/mcp_server.py` | The MCP tools, bearer auth, Host check, uvicorn without signal capture |
+| `trane_watchdog/files.py` | Durable small-file writes |
 | `trane_watchdog/login_guard.py` | Sign-in ledger, spacing and the persistent rejection latch |
 | `trane_watchdog/poller.py` | Poll loop, backoff, results, latest snapshot |
 | `trane_watchdog/telemetry.py` | The only OpenTelemetry importer: every instrument |
@@ -33,6 +41,7 @@ cloud: repeated sign-ins can lock the owner's account.
 | `trane_watchdog/__main__.py` | Wiring and signal handling |
 | `grafana/` | Alert rules and dashboard for the observability stack |
 | `.github/image_tags.py` | Release tag validation and `latest`/`stable` promotion |
+| `scripts/live_schedule_check.py` | The owner's live checks of schedule editing; never run by tests or agents |
 
 ### Updating dependencies
 
