@@ -1,0 +1,228 @@
+# Alert rules for trane-watchdog (github.com/mggarofalo/trane-watchdog).
+# Install as config/grafana/provisioning/alerting/trane.yaml in the
+# observability stack. Conventions: see origin-certificate.yaml there.
+# Metric names and labels follow the telemetry-contract spec in the repo.
+# Cooling alerts are left out until spring.
+
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: Trane
+    folder: Trane
+    interval: 1m
+    rules:
+      - uid: trane-telemetry-missing
+        title: Trane Telemetry Missing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 900, to: 0}
+            datasourceUid: prometheus
+            model:
+              # trane_login_blocked is exported every minute whatever Trane
+              # does, so its absence means the watchdog itself stopped.
+              expr: absent_over_time(trane_login_blocked{job="trane-watchdog"}[15m])
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          title: trane-watchdog stopped sending telemetry
+          summary: No metrics from trane-watchdog for 15 minutes. The container may be down, or its OTLP export is failing.
+          next_step: docker compose logs trane-watchdog in ~/docker/trane-watchdog on the homelab (401 means a rotated collector credential). Don't restart it in a loop; every start is a Trane sign-in.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-polls-failing
+        title: Trane Polls Failing
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: time() - max(trane_poll_last_success_timestamp_seconds{job="trane-watchdog"})
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [1800]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          title: No Trane reading for {{ humanizeDuration $values.A.Value }}
+          summary: trane-watchdog is running but hasn't read the house from Trane Home for over 30 minutes, so the zone temperatures in Grafana are stale.
+          next_step: Check the poll_failed lines in docker compose logs trane-watchdog. If Trane Home is down for everyone, wait; the watchdog backs off and recovers by itself.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-signin-blocked
+        title: Trane Sign-in Blocked
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: max(trane_login_blocked{job="trane-watchdog"})
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          title: Trane Home rejected trane-watchdog's credentials
+          summary: The watchdog won't sign in with these credentials again, even after a restart, to protect the account from lockout. Nothing is being read from the thermostat.
+          next_step: Check the sign_in_rejected line in docker compose logs trane-watchdog, fix TRANE_USERNAME or TRANE_PASSWORD in compose.yaml, then docker compose up -d once. Changed credentials get one attempt.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-excess-signins
+        title: Excess Trane Sign-ins
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 86400, to: 0}
+            datasourceUid: prometheus
+            model:
+              # The counter is kept in the watchdog's ledger, so restarts don't
+              # reset it. One sign-in per start is normal; many mean a restart
+              # loop or sessions that Trane keeps ending.
+              expr: sum(increase(trane_logins_total{job="trane-watchdog",result="ok"}[24h]))
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [24]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          title: trane-watchdog signed in {{ humanize $values.A.Value }} times in 24 hours
+          summary: Many successful sign-ins to Trane Home in a day. The container may be restarting in a loop, or Trane may be ending sessions early. Frequent sign-ins could draw attention to the account.
+          next_step: docker compose ps and docker compose logs trane-watchdog in ~/docker/trane-watchdog; look for restarts and for sign_in lines after 302 redirects.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-thermostat-offline
+        title: Trane Thermostat Offline
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: max(trane_system_state{job="trane-watchdog",state="offline"})
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [0]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 30m
+        annotations:
+          title: The thermostat has been offline for 30 minutes
+          summary: Trane Home reports the thermostat as not connected. The heating may still run on its schedule, but nothing can be seen or changed remotely.
+          next_step: Check the thermostat's screen and its Wi-Fi; power-cycle it at the breaker if the screen is blank.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: warning
+
+      - uid: trane-zone-cold
+        title: Trane Zone Cold
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: min by (zone) (trane_zone_temperature_fahrenheit{job="trane-watchdog"})
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: lt, params: [50]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 20m
+        annotations:
+          title: "{{ $labels.zone }} is {{ humanize $values.A.Value }}°F"
+          summary: "{{ $labels.zone }} has been below 50°F for 20 minutes. Pipes can freeze if this continues."
+          next_step: Check the thermostat's mode and the furnace; if it shows heating but the house is cold, call for service.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: critical
+
+      - uid: trane-heating-behind
+        title: Trane Heating Behind
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              # Degrees below the heat setpoint, only for zones in heat or auto.
+              expr: |
+                (
+                  max by (zone) (trane_zone_setpoint_fahrenheit{job="trane-watchdog",kind="heat"})
+                  - max by (zone) (trane_zone_temperature_fahrenheit{job="trane-watchdog"})
+                )
+                and on (zone)
+                (max by (zone) (trane_zone_mode{job="trane-watchdog",mode=~"heat|auto"}) == 1)
+              instant: true
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: A
+              conditions: [{evaluator: {type: gt, params: [3]}}]
+              refId: C
+        noDataState: OK
+        execErrState: Error
+        for: 2h
+        annotations:
+          title: "{{ $labels.zone }} is {{ humanize $values.A.Value }}°F below its heat setpoint"
+          summary: "{{ $labels.zone }} has been more than 3°F below its heat setpoint for 2 hours. The furnace may not be keeping up, or may not be running."
+          next_step: Check the dashboard's Calling panel; if the zone is calling but not warming, check the furnace and its filter.
+          dashboard_url: /d/trane-watchdog
+        labels:
+          severity: critical

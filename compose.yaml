@@ -1,0 +1,47 @@
+name: trane-watchdog
+
+# Self-contained: every setting is a literal in this file. No .env, no shell
+# interpolation. Copy it to the host you deploy on (for example
+# ~/docker/trane-watchdog/compose.yaml), replace every CHANGE_ME, and make the
+# copy readable only by you (chmod 600): it then holds your Trane Home password
+# and the collector credential. The copy in git holds only placeholders.
+#
+# Before the first start, give the data directory to the container's user:
+#   mkdir -p data && sudo chown 10001:10001 data
+# Without that, the watchdog can't write its sign-in ledger and won't sign in.
+
+services:
+  trane-watchdog:
+    image: ghcr.io/mggarofalo/trane-watchdog:0.1
+    container_name: trane-watchdog
+    restart: unless-stopped
+
+    # Nothing listens, so no ports are published.
+
+    environment:
+      # ---- Trane Home --------------------------------------------------------
+      # The account you sign in to the Trane Home app with. Every container
+      # start is a password sign-in, at most one every 5 minutes. Credentials
+      # Trane rejects are never tried again until you change them.
+      TRANE_USERNAME: CHANGE_ME
+      TRANE_PASSWORD: "CHANGE_ME"
+
+      # ---- OpenTelemetry collector -------------------------------------------
+      # From `scripts/add-app.sh trane-watchdog` on the observability host.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://CHANGE_ME:4318
+      OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Basic CHANGE_ME"
+
+      # ---- tuning ------------------------------------------------------------
+      # Seconds between reads of the house; at least 60.
+      TRANE_POLL_INTERVAL: 120
+
+    volumes:
+      # The sign-in ledger (logins.json), its salt (login.salt) and the
+      # library's device id (nexia.conf).
+      - ./data:/data
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
