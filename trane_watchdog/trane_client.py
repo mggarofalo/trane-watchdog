@@ -7,6 +7,7 @@ raw Trane string becomes a closed value here.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from enum import StrEnum
 from typing import TypeVar
@@ -106,9 +107,16 @@ class TraneClient:
         self._home = home
         self._guard = guard
         self._mapper = SnapshotMapper()
+        # One conversation with the Trane cloud at a time, so two callers never
+        # race on the shared session or start overlapping sign-ins.
+        self._cloud = asyncio.Lock()
 
     async def read(self) -> Read:
         """Read the house once. Raises LoginRefused, NotSignedIn, UnsupportedHouse or I/O errors."""
+        async with self._cloud:
+            return await self._read()
+
+    async def _read(self) -> Read:
         if self._guard.blocked():
             raise CredentialsRejected("Trane rejected these credentials; change them and restart")
         home = self._home
