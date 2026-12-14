@@ -9,7 +9,7 @@ contents, and the safe placeholder values in the template.
 ## Requirements
 
 ### Requirement: Image runtime
-The image SHALL be built on `python:3.12-alpine`, run as the unprivileged user `watchdog` (UID 10001), and start `python3 -m trane_watchdog`. It SHALL set `TRANE_DATA_DIR=/data` and unbuffered Python output, declare `/data` as a volume owned by `watchdog`, and publish no ports.
+The image SHALL be built on `python:3.12-alpine`, run as the unprivileged user `watchdog` (UID 10001), and start `python3 -m trane_watchdog`. It SHALL set `TRANE_DATA_DIR=/data` and unbuffered Python output, and declare `/data` as a volume owned by `watchdog`. It SHALL expose port 8787 for agent access and no other port.
 
 #### Scenario: Started without configuration
 - **WHEN** the owner runs the image with no environment variables
@@ -23,7 +23,7 @@ The image SHALL contain the `trane_watchdog` package and the dependencies pinned
 - **THEN** the image build fails
 
 ### Requirement: Compose template starts safe
-The tracked `compose.yaml` SHALL use image `ghcr.io/mggarofalo/trane-watchdog:0.1`, restart `unless-stopped`, mount `./data` at `/data`, publish no ports, and limit JSON logs to 3 files of 10 MB. Every value the owner must supply (`TRANE_USERNAME`, `TRANE_PASSWORD`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`) SHALL be a literal containing `CHANGE_ME`, with no `.env` file or shell interpolation.
+The tracked `compose.yaml` SHALL use image `ghcr.io/mggarofalo/trane-watchdog:0.2`, restart `unless-stopped`, mount `./data` at `/data`, limit JSON logs to 3 files of 10 MB, and publish no ports (agent access and a LAN-bound `ports` example appear only as comments). Every value the owner must supply (`TRANE_USERNAME`, `TRANE_PASSWORD`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`) SHALL be a literal containing `CHANGE_ME`, with no `.env` file or shell interpolation.
 
 #### Scenario: Unedited template
 - **WHEN** the owner starts the template without replacing the placeholders

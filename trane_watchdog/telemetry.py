@@ -8,7 +8,7 @@ the series stop, instead of a synchronous gauge repeating its last value.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.metrics import CallbackOptions, Meter, Observation
@@ -19,6 +19,7 @@ from opentelemetry.sdk.resources import Resource
 from . import VERSION
 from .login_guard import LoginGuard, SignInResult
 from .poller import Poller, PollResult
+from .schedule_service import WriteResult
 from .snapshot import Hold, SystemState, ZoneMode
 
 SERVICE_NAME = "trane-watchdog"
@@ -49,15 +50,23 @@ def meter_provider(readers: Sequence[MetricReader]) -> MeterProvider:
     return MeterProvider(metric_readers=readers, resource=resource, shutdown_on_exit=False)
 
 
-def register(meter: Meter, poller: Poller, guard: LoginGuard) -> None:
-    """Create every instrument. Names are the final Prometheus names; units stay empty."""
-    Instruments(poller, guard).register(meter)
+def register(
+    meter: Meter, poller: Poller, guard: LoginGuard, writes: Mapping[WriteResult, int]
+) -> None:
+    """Create every instrument. Names are the final Prometheus names; units stay empty.
+
+    `writes` is the schedule service's live count of write results.
+    """
+    Instruments(poller, guard, writes).register(meter)
 
 
 class Instruments:
-    def __init__(self, poller: Poller, guard: LoginGuard) -> None:
+    def __init__(
+        self, poller: Poller, guard: LoginGuard, writes: Mapping[WriteResult, int]
+    ) -> None:
         self._poller = poller
         self._guard = guard
+        self._writes = writes
 
     def register(self, meter: Meter) -> None:
         gauges = {
@@ -77,6 +86,9 @@ class Instruments:
             meter.create_observable_gauge(name, callbacks=[callback])
         meter.create_observable_counter("trane_polls_total", callbacks=[self._polls])
         meter.create_observable_counter("trane_logins_total", callbacks=[self._logins])
+        meter.create_observable_counter(
+            "trane_schedule_writes_total", callbacks=[self._schedule_writes]
+        )
 
     # Domain metrics: nothing when the snapshot is stale.
 
@@ -156,3 +168,8 @@ class Instruments:
             return
         for result in SignInResult:
             yield Observation(totals[result.value], {"result": result.value})
+
+    def _schedule_writes(self, _: CallbackOptions) -> Iterable[Observation]:
+        counts = dict(self._writes)
+        for result in WriteResult:
+            yield Observation(counts[result], {"result": result.value})

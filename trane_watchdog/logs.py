@@ -10,8 +10,9 @@ from datetime import UTC, datetime
 MAX_ERROR_CHARS = 200
 
 # nexia logs request payloads, including the password, at DEBUG; aiohttp and
-# urllib3 can log URLs and headers. Hold them at WARNING whatever else changes.
-QUIET_LOGGERS = ("nexia", "aiohttp", "urllib3", "opentelemetry")
+# urllib3 can log URLs and headers; mcp and uvicorn log every request. Hold
+# them at WARNING whatever else changes.
+QUIET_LOGGERS = ("nexia", "aiohttp", "urllib3", "opentelemetry", "mcp", "uvicorn")
 
 # Attributes every LogRecord has; anything else came in through `extra=`.
 _STANDARD = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}

@@ -53,3 +53,9 @@ def test_library_debug_payloads_suppressed(stream):
 
 def test_describe():
     assert logs.describe(KeyError("zones")) == "KeyError: 'zones'"
+
+
+def test_mcp_and_uvicorn_are_quiet(stream):
+    logging.getLogger("mcp.server.streamable_http_manager").info("session started")
+    logging.getLogger("uvicorn.error").info("Started server process")
+    assert stream.getvalue() == ""

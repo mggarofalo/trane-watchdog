@@ -92,10 +92,12 @@ class FakeSession:
     def __init__(self, routes: dict[str, list[tuple]]):
         self.routes = {key: list(value) for key, value in routes.items()}
         self.calls: list[tuple[str, str]] = []
+        self.kwargs: list[dict[str, Any]] = []
 
-    def _answer(self, method: str, url) -> FakeResponse:
+    def _answer(self, method: str, url, kwargs=None) -> FakeResponse:
         url = str(url)
         self.calls.append((method, url))
+        self.kwargs.append(kwargs or {})
         for suffix, queue in self.routes.items():
             if url.endswith(suffix):
                 if not queue:
@@ -104,10 +106,10 @@ class FakeSession:
         raise AssertionError(f"unexpected {method} {url}")
 
     async def get(self, url, **kwargs):
-        return self._answer("GET", url)
+        return self._answer("GET", url, kwargs)
 
     async def post(self, url, **kwargs):
-        return self._answer("POST", url)
+        return self._answer("POST", url, kwargs)
 
     async def put(self, url, **kwargs):
         raise AssertionError("the watchdog must never PUT")

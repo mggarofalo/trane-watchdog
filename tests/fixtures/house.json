@@ -257,6 +257,24 @@
                         ],
                         "value": "schedule",
                         "display_value": "Run Schedule"
+                      },
+                      {
+                        "name": "schedule",
+                        "enabled": true,
+                        "max_period_name_length": 10,
+                        "setpoint_increment": 1,
+                        "can_add_remove_periods": true,
+                        "max_periods_per_day": 4,
+                        "actions": {
+                          "get_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/get_active_schedule?device_identifier=0000000001-1",
+                            "method": "POST"
+                          },
+                          "set_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/set_active_schedule?device_identifier=0000000001-1",
+                            "method": "POST"
+                          }
+                        }
                       }
                     ]
                   },
@@ -384,6 +402,24 @@
                         ],
                         "value": "schedule",
                         "display_value": "Run Schedule"
+                      },
+                      {
+                        "name": "schedule",
+                        "enabled": true,
+                        "max_period_name_length": 10,
+                        "setpoint_increment": 1,
+                        "can_add_remove_periods": true,
+                        "max_periods_per_day": 4,
+                        "actions": {
+                          "get_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/get_active_schedule?device_identifier=0000000001-2",
+                            "method": "POST"
+                          },
+                          "set_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/set_active_schedule?device_identifier=0000000001-2",
+                            "method": "POST"
+                          }
+                        }
                       }
                     ]
                   },
@@ -511,6 +547,24 @@
                         ],
                         "value": "schedule",
                         "display_value": "Run Schedule"
+                      },
+                      {
+                        "name": "schedule",
+                        "enabled": true,
+                        "max_period_name_length": 10,
+                        "setpoint_increment": 1,
+                        "can_add_remove_periods": true,
+                        "max_periods_per_day": 4,
+                        "actions": {
+                          "get_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/get_active_schedule?device_identifier=0000000001-3",
+                            "method": "POST"
+                          },
+                          "set_active_schedule": {
+                            "href": "https://www.tranehome.com/mobile/thermostat_schedules/set_active_schedule?device_identifier=0000000001-3",
+                            "method": "POST"
+                          }
+                        }
                       }
                     ]
                   }

@@ -5,6 +5,7 @@ from tests.helpers import snapshot, zone
 from trane_watchdog import telemetry
 from trane_watchdog.login_guard import SPACING_SECONDS, LoginGuard, LoginTooSoon, SignInResult
 from trane_watchdog.poller import Poller
+from trane_watchdog.schedule_service import WriteResult
 from trane_watchdog.snapshot import Hold, Read, SystemState, ZoneMode
 
 ALL_METRICS = {
@@ -21,12 +22,14 @@ ALL_METRICS = {
     "trane_polls_total",
     "trane_login_blocked",
     "trane_logins_total",
+    "trane_schedule_writes_total",
 }
 HEALTH = {
     "trane_poll_last_success_timestamp_seconds",
     "trane_polls_total",
     "trane_login_blocked",
     "trane_logins_total",
+    "trane_schedule_writes_total",
 }
 ALLOWED_LABELS = {"zone", "kind", "mode", "hold", "state", "result"}
 
@@ -58,7 +61,8 @@ class Harness:
         self.poller = Poller(Reader(snap or snapshot()), 120, clock=self.clock)
         self.reader = InMemoryMetricReader()
         self.provider = telemetry.meter_provider([self.reader])
-        telemetry.register(self.provider.get_meter("test"), self.poller, self.guard)
+        self.writes = dict.fromkeys(WriteResult, 0)
+        telemetry.register(self.provider.get_meter("test"), self.poller, self.guard, self.writes)
         self.poll = lambda: asyncio.run(self.poller.poll_once())
 
     def collect(self):
@@ -209,3 +213,9 @@ def test_rejection_sets_blocked(h):
     h.guard.record(SignInResult.REJECTED)
     assert h.points("trane_login_blocked") == {(): 1}
     assert logins(h)["rejected"] == 1
+
+
+def test_schedule_writes_counter(h):
+    h.writes[WriteResult.APPLIED] += 1
+    points = h.points("trane_schedule_writes_total")
+    assert points == {(("result", r.value),): int(r is WriteResult.APPLIED) for r in WriteResult}

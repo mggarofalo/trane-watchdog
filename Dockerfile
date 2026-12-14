@@ -14,8 +14,9 @@ RUN PIP_ROOT_USER_ACTION=ignore pip install --no-cache-dir --disable-pip-version
 
 COPY trane_watchdog/ ./trane_watchdog/
 
-# Run unprivileged. The watchdog only makes outbound HTTPS requests and writes
-# two small files: the sign-in ledger and the library's device UUID.
+# Run unprivileged. The watchdog makes outbound HTTPS requests, writes small
+# files under /data (sign-in ledger, device UUID, schedule snapshots and
+# audit), and, only when TRANE_MCP_TOKEN is set, listens on 8787 for agents.
 RUN adduser -D -u 10001 watchdog \
     && mkdir -p /data \
     && chown watchdog:watchdog /data
@@ -30,6 +31,9 @@ ENV PYTHONUNBUFFERED=1 \
 # survive restarts.
 VOLUME ["/data"]
 
-# No ports and no HEALTHCHECK: nothing listens. A stuck poll loop shows up in
-# Grafana as trane_poll_last_success_timestamp_seconds falling behind.
+# Agent access (MCP over HTTP). Nothing listens unless TRANE_MCP_TOKEN is set.
+EXPOSE 8787
+
+# No HEALTHCHECK: a stuck poll loop shows up in Grafana as
+# trane_poll_last_success_timestamp_seconds falling behind.
 ENTRYPOINT ["python3", "-m", "trane_watchdog"]

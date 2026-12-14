@@ -12,11 +12,15 @@ name: trane-watchdog
 
 services:
   trane-watchdog:
-    image: ghcr.io/mggarofalo/trane-watchdog:0.1
+    image: ghcr.io/mggarofalo/trane-watchdog:0.2
     container_name: trane-watchdog
     restart: unless-stopped
 
-    # Nothing listens, so no ports are published.
+    # Nothing listens until agent access is on (TRANE_MCP_TOKEN below). To let
+    # the owner's agents in, publish the port on one LAN address only, never
+    # through a reverse proxy or tunnel:
+    # ports:
+    #   - "192.168.1.74:8787:8787"
 
     environment:
       # ---- Trane Home --------------------------------------------------------
@@ -35,9 +39,26 @@ services:
       # Seconds between reads of the house; at least 60.
       TRANE_POLL_INTERVAL: 120
 
+      # ---- agent access (off unless TRANE_MCP_TOKEN is set) -----------------
+      # See docs/agent-access.md. The token is write authority: at least 32
+      # random characters (e.g. `openssl rand -hex 32`). Allowed hosts are the
+      # host:port values your agents use in their URL.
+      # TRANE_MCP_TOKEN: "<random token>"
+      # TRANE_MCP_ALLOWED_HOSTS: "192.168.1.74:8787"
+      #
+      # Zones agents may write, by name; empty means read-only. Start with one.
+      # Writing needs an ntfy topic URL for the notice sent after each write.
+      # TRANE_SCHEDULE_WRITE_ZONES: "Basement"
+      # TRANE_NTFY_URL: "https://ntfy.sh/<your topic>"
+      # Setpoints agents may use, whole degrees F (these are the defaults).
+      # TRANE_SCHEDULE_HEAT_RANGE: "60-74"
+      # TRANE_SCHEDULE_COOL_RANGE: "72-85"
+      #
+      # To stop all writes without a restart: touch data/writes-disabled
+
     volumes:
-      # The sign-in ledger (logins.json), its salt (login.salt) and the
-      # library's device id (nexia.conf).
+      # The sign-in ledger (logins.json), its salt (login.salt), the
+      # library's device id (nexia.conf), and schedule snapshots and audit.
       - ./data:/data
 
     logging:

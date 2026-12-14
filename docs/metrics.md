@@ -42,6 +42,7 @@ Always exported, even before the first read and while sign-in is blocked.
 | `trane_polls_total` | counter | `result` = `ok` \| `not_modified` \| `error` \| `auth` | Reads by outcome. `not_modified` is an HTTP 304; `auth` means sign-in was refused |
 | `trane_login_blocked` | gauge 0/1 | | 1 when Trane rejected the current credentials; they won't be tried again until they change |
 | `trane_logins_total` | counter | `result` = `ok` \| `rejected` \| `error` | Sign-in attempts by outcome. `error` means Trane gave no verdict (5xx, timeout). Kept in the ledger, so a restart doesn't reset it |
+| `trane_schedule_writes_total` | counter | `result` = `applied` \| `unchanged` \| `conflict` \| `rejected` \| `refused` \| `failed` \| `unknown` | Agent `apply_schedule` and `revert_schedule` calls by result since the process started ([Agent access](agent-access.md)) |
 
 ## Logs
 
@@ -58,5 +59,9 @@ JSON, one object per line on stdout, with `ts`, `level`, `logger`, `msg` and an
 | `poll_failed` | A read failed (`result` and a 200-character `error`) |
 | `changed` | A system state, zone mode, hold, calling or setpoint change (`field`, `zone`, `old`, `new`) |
 | `unknown_value` | A Trane string mapped to `other` (`field`, `raw`) |
+| `mcp_listening`, `mcp_failed` | Agent access started, or could not start (polling goes on) |
+| `schedule_write` | An agent's apply or revert decided (`tool`, `zone`, `result`, `posted`, `snapshot_id`, `detail`) |
+| `audit_failed`, `notice_failed` | The schedule audit line or the ntfy notice could not be written or sent |
 
-Logs never contain the password, request or response bodies, or tracebacks.
+Logs never contain the password, the MCP token, Trane's `polling_path` URLs,
+request or response bodies, or tracebacks.
