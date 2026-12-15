@@ -381,18 +381,11 @@ def test_session_expired_on_read_is_refused(h):
     assert "session expired" in outcome.detail
 
 
-def test_seventh_write_in_a_day_is_refused(h):
-    for heat in (63, 64, 65, 66, 67, 68):
+def test_there_is_no_daily_write_limit(h):
+    for heat in range(63, 71):
         view = h.get()
         assert h.apply(away_heat(view, heat), view.version).result is WriteResult.APPLIED
-        h.clock.now += 600
-    view = h.get()
-    outcome = h.apply(away_heat(view, 69), view.version)
-    assert outcome.result is WriteResult.REFUSED
-    assert "6 writes in 24 hours" in outcome.detail
-    assert len(h.trane.writes()) == 6
-    h.clock.now += 24 * 3600
-    assert h.apply(away_heat(view, 69), view.version).result is WriteResult.APPLIED
+    assert len(h.trane.writes()) == 8
 
 
 def test_read_back_mismatch_is_unknown_and_not_retried(h):
@@ -421,17 +414,16 @@ def test_declined_write_is_failed(h):
     assert h.audit()[-1]["posted"] is True
 
 
-def test_session_expired_on_write_is_refused_and_not_counted(h):
+def test_session_expired_on_write_is_refused(h):
     view = h.get()
     h.trane.on_write = "expired"
     outcome = h.apply(away_heat(view, 63), view.version)
     assert outcome.result is WriteResult.REFUSED
     lines = [(e["phase"], e["posted"]) for e in h.audit(phase=None)]
     assert lines == [("sending", True), ("result", False)]
-    assert h.store.posted_applies_last_day() == 0
 
 
-def test_sending_line_precedes_the_post_and_counts_if_the_process_dies(h, monkeypatch):
+def test_sending_line_precedes_the_post_and_stays_if_the_process_dies(h, monkeypatch):
     view = h.get()
     seen = []
     original = h.trane.post_json
@@ -446,7 +438,7 @@ def test_sending_line_precedes_the_post_and_counts_if_the_process_dies(h, monkey
     with pytest.raises(SystemExit):
         h.apply(away_heat(view, 63), view.version)
     assert seen == [["sending"]]
-    assert h.store.posted_applies_last_day() == 1
+    assert [e["phase"] for e in h.audit(phase=None)] == ["sending"]
 
 
 def test_kill_switch_touched_during_the_read_stops_the_post(h, monkeypatch):

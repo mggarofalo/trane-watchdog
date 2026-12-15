@@ -15,7 +15,6 @@ from typing import Any
 from .files import fsync_dir, write_durably
 
 KEEP_SNAPSHOTS = 20
-DAY_SECONDS = 24 * 60 * 60
 KILL_SWITCH = "writes-disabled"
 AUDIT = "schedule-audit.jsonl"
 SNAPSHOTS = "schedules"
@@ -129,33 +128,3 @@ class ScheduleStore:
             os.fsync(handle.fileno())
         if created:
             fsync_dir(path.parent)
-
-    def posted_applies_last_day(self) -> int:
-        """Applies that sent a write POST in the last 24 h, from the audit file.
-
-        A write's `sending` line is written before its POST and its result line
-        after; the last line for a snapshot id decides. An unreadable line
-        counts as a write, so damage can only tighten the cap.
-        """
-        path = self._data_dir / AUDIT
-        try:
-            lines = path.read_text(encoding="utf-8").splitlines()
-        except FileNotFoundError:
-            return 0
-        since = self._clock() - DAY_SECONDS
-        damaged = 0
-        posted: dict[object, bool] = {}
-        for index, line in enumerate(lines):
-            if not line.strip():
-                continue
-            try:
-                entry = json.loads(line)
-                recent = float(entry["t"]) > since
-                is_apply = entry.get("tool") == "apply"
-                key = entry.get("snapshot_id") or ("line", index)
-            except (ValueError, KeyError, TypeError, AttributeError):
-                damaged += 1
-                continue
-            if recent and is_apply:
-                posted[key] = entry.get("posted") is True
-        return damaged + sum(posted.values())

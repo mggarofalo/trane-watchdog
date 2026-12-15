@@ -37,8 +37,8 @@ Fixed values, not configurable:
   Trane Home);
 - sign-in attempts at least 300 seconds apart, and never again with credentials
   Trane rejected;
-- for agents: port 8787, at most 6 schedule writes in 24 hours and 30 schedule
-  reads an hour, 20 snapshots kept per zone;
+- for agents: port 8787, at most 30 schedule reads an hour (no limit on
+  writes), 20 snapshots kept per zone;
 - metrics export every 60 seconds, with `service.name=trane-watchdog` and
   `service.instance.id=homelab`.
 

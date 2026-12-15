@@ -1,6 +1,6 @@
 """Schedule policy: who may write what, when, and what happens around each write.
 
-The envelope (zone write list, setpoint ranges, write cap), the kill switch,
+The envelope (zone write list, setpoint ranges), the kill switch,
 the offline check, optimistic concurrency, the snapshot before each POST,
 the read-back after it, revert, the audit trail and the owner's notice.
 """
@@ -53,7 +53,6 @@ from .trane_client import (
     UntrustedUrl,
 )
 
-MAX_WRITES_PER_DAY = 6
 MAX_READS_PER_HOUR = 30
 HOUR_SECONDS = 3600
 
@@ -177,8 +176,7 @@ class ScheduleService:
         self._clock = clock
         self._schedule_client = schedule_client
         self._reads: deque[float] = deque()
-        # Applies and reverts run one at a time, so the write cap and the
-        # audit file can't be raced.
+        # Applies and reverts run one at a time, so the audit file can't be raced.
         self._writing = asyncio.Lock()
         self.counts = dict.fromkeys(WriteResult, 0)
 
@@ -252,7 +250,7 @@ class ScheduleService:
         async with self._writing:
             write = _Write("apply", zone, reason, warnings=self._warnings(zone))
             try:
-                self._check_writes(zone, cap=True)
+                self._check_writes(zone)
                 async with self._cloud() as requests:
                     outcome = await self._apply(requests, write, groups, base_version)
             except _Ended as ended:
@@ -268,7 +266,7 @@ class ScheduleService:
                 raise ScheduleError(str(exc)) from None
             write = _Write("revert", zone, f"revert {snapshot.id}")
             try:
-                self._check_writes(zone, cap=False)
+                self._check_writes(zone)
                 async with self._cloud() as requests:
                     outcome = await self._revert(requests, write, snapshot)
             except _Ended as ended:
@@ -333,7 +331,7 @@ class ScheduleService:
             return "writes are disabled by the writes-disabled file"
         return None
 
-    def _check_writes(self, zone: str, *, cap: bool) -> None:
+    def _check_writes(self, zone: str) -> None:
         unwritable = self._unwritable(zone)
         if unwritable:
             raise _Ended(WriteResult.REFUSED, unwritable)
@@ -342,8 +340,6 @@ class ScheduleService:
             raise _Ended(WriteResult.REFUSED, "no fresh reading of the house")
         if snapshot.system_state is SystemState.OFFLINE:
             raise _Ended(WriteResult.REFUSED, "the thermostat is offline")
-        if cap and self._store.posted_applies_last_day() >= MAX_WRITES_PER_DAY:
-            raise _Ended(WriteResult.REFUSED, f"{MAX_WRITES_PER_DAY} writes in 24 hours reached")
 
     def _hold(self, zone: str) -> Hold:
         snapshot = self._poller.fresh_snapshot()
@@ -435,7 +431,7 @@ class ScheduleService:
         if self._store.writes_disabled():
             raise _Ended(WriteResult.REFUSED, "writes are disabled by the writes-disabled file")
         try:
-            # Recorded before the POST, so the write cap counts it even if the
+            # Recorded before the POST, so the audit shows the write even if the
             # process dies before the result line.
             self._store.append_audit(
                 {
