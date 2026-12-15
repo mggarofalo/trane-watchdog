@@ -329,6 +329,9 @@ class Run:
         )
         self.record(step, apply=outcome)
         print(f"Apply while offline: {outcome['result']} (expected refused)")
+        if outcome["result"] == "applied":
+            print("!! The thermostat was online and the write landed. Reverting it.")
+            self.revert(step)
         input("Turn the thermostat back on, then Enter: ")
 
     def step_finish(self, step: str, original) -> None:
