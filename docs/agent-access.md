@@ -37,7 +37,6 @@ that the new schedule takes effect only once the hold ends.
 |---|---|---|
 | Zone write list `TRANE_SCHEDULE_WRITE_ZONES` | empty: read-only | Agents may write only the zones named here; other zones give `refused` |
 | Setpoint ranges `TRANE_SCHEDULE_HEAT_RANGE`, `TRANE_SCHEDULE_COOL_RANGE` | `60-74`, `72-85` | Every setpoint in the week must be inside these, else `rejected`. The thermostat's own limits narrow them further |
-| Write cap | 6 writes in 24 hours | Counted from the audit file, so it survives restarts; reverts don't count |
 | Read cap | 30 schedule reads an hour | Keeps a looping agent off Trane's servers |
 | Kill switch | the file `data/writes-disabled` | While it exists, every write gives `refused`. No restart needed |
 | Optimistic concurrency | | `apply_schedule` re-reads the schedule. If it changed since the agent's `get_schedule`, the result is `conflict` and nothing is written |
@@ -107,7 +106,7 @@ reverse proxy or tunnel.
 | `unchanged` | The schedule already matched; nothing was sent | Nothing |
 | `conflict` | The schedule changed since the agent read it (or since the write being reverted) | Read it again and decide afresh |
 | `rejected` | The week broke a rule; `errors` lists every problem | Fix the week |
-| `refused` | Kill switch, zone not writable, cap reached, offline or stale, no session, or the snapshot couldn't be saved | Read `detail` |
+| `refused` | Kill switch, zone not writable, read cap reached, offline or stale, no session, or the snapshot couldn't be saved | Read `detail` |
 | `failed` | Trane declined, or the read before the write failed | Check the phone app; try later |
 | `unknown` | The write may or may not have landed (timeout, or the read-back differed) | Check the schedule in the app; don't just retry |
 

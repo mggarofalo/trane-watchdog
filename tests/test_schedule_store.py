@@ -70,41 +70,16 @@ def test_snapshot_write_failure_raises(tmp_path):
         data.chmod(0o700)
 
 
-def test_write_count_survives_restart_and_rolls_off(tmp_path):
+def test_audit_lines_survive_restart(tmp_path):
     clock = Clock()
     store = ScheduleStore(tmp_path, clock)
     store.append_audit({"tool": "apply", "posted": True, "result": "applied"})
     store.append_audit({"tool": "apply", "posted": False, "result": "rejected"})
-    store.append_audit({"tool": "revert", "posted": True, "result": "applied"})
-    clock.now += 3600
-    store.append_audit({"tool": "apply", "posted": True, "result": "unknown"})
-    restarted = ScheduleStore(tmp_path, clock)
-    assert restarted.posted_applies_last_day() == 2
-    clock.now += 24 * 3600 - 1800
-    assert restarted.posted_applies_last_day() == 1
+    ScheduleStore(tmp_path, clock).append_audit(
+        {"tool": "revert", "posted": True, "result": "applied"}
+    )
     lines = (tmp_path / "schedule-audit.jsonl").read_text().splitlines()
-    assert [json.loads(line)["result"] for line in lines] == [
-        "applied",
-        "rejected",
-        "applied",
-        "unknown",
-    ]
-
-
-def test_sending_line_then_result_counts_once(tmp_path):
-    store = ScheduleStore(tmp_path, Clock())
-    store.append_audit({"tool": "apply", "phase": "sending", "posted": True, "snapshot_id": "a"})
-    assert store.posted_applies_last_day() == 1
-    store.append_audit({"tool": "apply", "phase": "result", "posted": True, "snapshot_id": "a"})
-    assert store.posted_applies_last_day() == 1
-    store.append_audit({"tool": "apply", "phase": "sending", "posted": True, "snapshot_id": "b"})
-    store.append_audit({"tool": "apply", "phase": "result", "posted": False, "snapshot_id": "b"})
-    assert store.posted_applies_last_day() == 1
-
-
-def test_damaged_audit_line_counts_as_a_write(tmp_path):
-    (tmp_path / "schedule-audit.jsonl").write_text("not json\n")
-    assert ScheduleStore(tmp_path, Clock()).posted_applies_last_day() == 1
+    assert [json.loads(line)["result"] for line in lines] == ["applied", "rejected", "applied"]
 
 
 def test_kill_switch(tmp_path):

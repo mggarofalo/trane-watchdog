@@ -95,7 +95,7 @@ Before posting a write, the watchdog SHALL write a snapshot to `$TRANE_DATA_DIR/
 - **THEN** the result is `refused` and no POST is sent
 
 ### Requirement: Revert
-`revert_schedule` SHALL write a snapshot's pre-write schedule back through the same apply path. It defaults to the zone's newest snapshot. It SHALL be allowed only when the live version equals the version that snapshot's write was meant to produce; otherwise the result is `conflict`. A revert SHALL skip the envelope ranges and the write cap. It SHALL still honour the kill switch, the write list and the offline check.
+`revert_schedule` SHALL write a snapshot's pre-write schedule back through the same apply path. It defaults to the zone's newest snapshot. It SHALL be allowed only when the live version equals the version that snapshot's write was meant to produce; otherwise the result is `conflict`. A revert SHALL skip the envelope ranges. It SHALL still honour the kill switch, the write list and the offline check.
 
 #### Scenario: Revert after an outside edit
 - **WHEN** the owner changed the Basement schedule in the phone app after an agent's write, and an agent then reverts that write
@@ -111,17 +111,6 @@ While the file `$TRANE_DATA_DIR/writes-disabled` exists, every `apply_schedule` 
 #### Scenario: Kill switch touched
 - **WHEN** the owner creates `writes-disabled` in the data directory while the watchdog runs
 - **THEN** the next `apply_schedule` returns `refused` and no POST is sent
-
-### Requirement: Rate limits
-The watchdog SHALL send at most 6 POSTs to `set_active_schedule` from `apply_schedule` in any rolling 24 hours. They SHALL be counted from the audit file, so the count survives a restart; reverts don't count. It SHALL make at most 30 schedule reads (`get_active_schedule` jobs) in any rolling hour. Over either limit, the call SHALL return `refused` without contacting Trane.
-
-#### Scenario: Process killed mid-write
-- **WHEN** the process dies after an apply's POST and before its result line
-- **THEN** the `sending` line still counts that write toward the 6
-
-#### Scenario: Seventh write in a day
-- **WHEN** 6 applies have posted in the last 24 hours and an agent applies a seventh change
-- **THEN** the result is `refused` and no POST is sent
 
 ### Requirement: Writes need a fresh, online house and a session
 `apply_schedule` and `revert_schedule` SHALL return `refused` without contacting Trane in these cases:
@@ -174,3 +163,18 @@ The schedule tools SHALL change only the zone's weekly schedule. They SHALL NOT 
 #### Scenario: Write during a hold
 - **WHEN** the Basement's hold is `hold` and an agent applies a change to its schedule
 - **THEN** the result is `applied`, `warnings` says the schedule takes effect when the hold ends, and the zone's hold is still `hold` afterwards
+
+### Requirement: Read limit
+The watchdog SHALL make at most 30 schedule reads (`get_active_schedule` jobs) in any rolling hour; over that, the call SHALL return `refused` without contacting Trane. There SHALL be no limit on the number of writes: every write is one the owner asked for.
+
+#### Scenario: Thirty-first read in an hour
+- **WHEN** 30 schedule reads have been made in the last hour and an agent calls `get_schedule`
+- **THEN** the call is refused and Trane is not contacted
+
+#### Scenario: Many writes in a day
+- **WHEN** an agent applies eight changes to the Basement in a row, each against the latest version
+- **THEN** every one is posted and returns `applied`
+
+#### Scenario: Process killed mid-write
+- **WHEN** the process dies after an apply's POST and before its result line
+- **THEN** the audit file still holds that write's `sending` line

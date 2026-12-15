@@ -97,4 +97,4 @@ the first deploy, and adjust the thresholds or alerts if an answer surprises:
 | No metrics, polls fine | collector 401 in the logs of the OTel exporter | The collector credential was rotated; update the header |
 | Agents get connection refused | `mcp_failed`, or no `mcp_listening` | Set `TRANE_MCP_TOKEN`, publish 8787 in `compose.yaml`, free the port |
 | Agents get HTTP 401 / 421 | | Wrong token / the URL's `host:port` isn't in `TRANE_MCP_ALLOWED_HOSTS` |
-| Every write is `refused` | `schedule_write` with `detail` | Kill switch file present, zone not in the write list, 6 writes today, or the house reading is stale |
+| Every write is `refused` | `schedule_write` with `detail` | Kill switch file present, zone not in the write list, or the house reading is stale |
