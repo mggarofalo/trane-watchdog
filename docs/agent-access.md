@@ -61,8 +61,9 @@ time, and never sign in. If Trane's session has expired, a tool returns
    - set `TRANE_MCP_TOKEN`;
    - set `TRANE_MCP_ALLOWED_HOSTS` to the `host:port` your agents will use
      (for example `192.168.1.74:8787`);
-   - to allow writes, set `TRANE_SCHEDULE_WRITE_ZONES` to one zone (start with
-     `Basement`) and `TRANE_NTFY_URL` to your ntfy topic URL.
+   - to allow writes, set `TRANE_SCHEDULE_WRITE_ZONES` to the zones agents may
+     write (for example `Basement,Living Room,Bedroom`) and `TRANE_NTFY_URL`
+     to your ntfy topic URL.
 
    Then run `docker compose up -d` once. Remember that each restart is a
    sign-in.
@@ -110,38 +111,48 @@ reverse proxy or tunnel.
 | `failed` | Trane declined, or the read before the write failed | Check the phone app; try later |
 | `unknown` | The write may or may not have landed (timeout, or the read-back differed) | Check the schedule in the app; don't just retry |
 
-## Live checks before widening the write list
+## Live checks
 
-Only an unchanged write of the Basement schedule has been tried against the
-real cloud. Before any zone besides the Basement is writable, the owner runs
-`scripts/live_schedule_check.py` with the orchestrator; agents never run it.
-The script:
+The owner ran `scripts/live_schedule_check.py` against the running watchdog
+(v0.2.0, the Basement) from 2026-12-14 20:44 to 2026-12-15 00:48 UTC. The
+script talks to the watchdog over MCP like an agent, pauses before every step,
+reverts each write before the next and writes what it sees to a JSON results
+file. Agents never run it: it writes the owner's thermostat. The OpenSpec
+change `record-live-schedule-results` holds the full record.
 
-- talks to the running watchdog over MCP, like an agent would;
-- pauses before every step;
-- writes what it sees to a JSON results file;
-- covers these steps:
-  1. +1 °F on a future period: `applied`, and visible in the app and on the
-     thermostat. The script records how long it takes to show.
-  2. An edit of the current period: does the active setpoint move, and
-     within one poll?
-  3. A Saturday-only change: the other days stay untouched.
-  4. A write while the zone is in a hold: the schedule is saved; is the hold
-     kept?
-  5. A 2 °F gap: the failure shape is recorded. The watchdog itself always
-     rejects this, so the script's `raw` mode sends it straight to Trane.
-  6. A 3-period day, and (in `raw` mode) a 07:10 start: what Trane accepts.
-  7. An edit in the phone app between preview and apply: `conflict`.
-  8. Revert to the original, then the kill switch gives `refused`.
-  9. The ntfy notice arrives, and `data/logins.json` shows no extra sign-ins.
-  10. Optional: the thermostat offline.
+**Verified:**
 
-Each write is reverted before the next step, so the checks use 5 of the 6
-daily writes. The script ends by confirming that the original schedule is
-back.
+| Step | Check | Seen |
+|---|---|---|
+| 1 | +1 °F on a future period | `applied` in 9.6 s; on the thermostat after about 6 minutes |
+| 2 | +1 °F on the current period | `applied`; the next poll, 40 s later, showed the new active setpoint |
+| 3 | A Saturday-only change | The other days untouched |
+| 4 | A write while the zone holds a temperature | The preview warned; `applied`; the hold was kept and the schedule saved |
+| 6 | A 3-period day | `applied`; read back with 3 periods |
+| 7 | An edit in the phone app between read and apply | `conflict`, nothing written |
+| 8 | Revert, then the kill switch | Revert `applied`; then `refused`, with no restart |
+| 9 | Notices and sign-ins | One ntfy notice per write or revert, none for `conflict` or `refused`; no sign-ins from the tools |
 
-`raw` mode runs inside the container. It costs one sign-in, recorded in the
-ledger and subject to the 5-minute spacing. The script's docstring has the
-commands.
+**Check the thermostat, not the app.** After a write, the iOS app kept
+showing the old schedule while the thermostat already had the new one. Look at
+the thermostat, or ask an agent to `get_schedule`.
 
-The results go into a follow-up OpenSpec change before the write list grows.
+**Not verified:**
+
+- Step 10, a write while the thermostat is offline. The watchdog refuses a
+  write when its latest reading is stale or offline; what Trane would do is
+  unknown.
+- Step 5 and the 07:10 start (`raw` mode): Trane's own answer to a 2 °F gap
+  or an off-grid start. The watchdog rejects both itself, so it never sends
+  them. `raw` mode runs inside the container and costs one sign-in; the
+  script's docstring has the commands.
+- Before the first write, the Basement's active heat setpoint was 67 while
+  its schedule said 62 and no hold was reported. After a write and revert it
+  followed the schedule. Not explained.
+
+The first `get_schedule` after a deploy once timed out at 45 s and answered
+in 3.2 s on the retry.
+
+**Write list.** With the checks done, the owner's deployment has
+`TRANE_SCHEDULE_WRITE_ZONES` set to `Basement,Living Room,Bedroom` since
+2026-12-15.
