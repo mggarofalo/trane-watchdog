@@ -38,6 +38,10 @@ Wire minutes, `value.heat`/`value.cool` and day order SHALL be handled only by t
 - **WHEN** the Basement's schedule as read live on 2026-12-12 (heat 62 and 70, cool 78, 82 and 85) is previewed with `TRANE_SCHEDULE_HEAT_RANGE` and `TRANE_SCHEDULE_COOL_RANGE` unset
 - **THEN** `errors` is empty
 
+#### Scenario: Three-period day
+- **WHEN** an agent applies a Basement week in which one day has 3 periods and every other day keeps its 4
+- **THEN** `errors` is empty, the result is `applied`, and `get_schedule` reads that day back with 3 periods
+
 ### Requirement: Envelope
 A write SHALL be allowed only for a zone named in `TRANE_SCHEDULE_WRITE_ZONES`, and only with every heat setpoint inside `TRANE_SCHEDULE_HEAT_RANGE` (default `60-74`) and every cool setpoint inside `TRANE_SCHEDULE_COOL_RANGE` (default `72-85`), each intersected with the device limits. A zone outside the write list SHALL give `refused`. A setpoint outside the ranges SHALL give `rejected`. Neither SHALL be escalated or posted.
 
@@ -63,6 +67,14 @@ Under one hold of the cloud lock, `apply_schedule` SHALL re-read the live schedu
 #### Scenario: Read-back mismatch
 - **WHEN** Trane reports `Schedule saved successfully.` but the read-back differs from the target
 - **THEN** the result is `unknown` and the write is not sent again
+
+#### Scenario: One day changed
+- **WHEN** an agent applies a Basement week that differs from the live one only in `SAT`
+- **THEN** the result is `applied`, and the read-back shows `SUN` to `FRI` with the same periods as before the write
+
+#### Scenario: Current period edited
+- **WHEN** an agent raises the heat setpoint of the Basement's current period by 1 °F and the result is `applied`
+- **THEN** the poller's next reading reports the zone's new active heat setpoint, with no restart of the watchdog and no sign-in
 
 ### Requirement: No retries
 A write SHALL never be retried. Each `polling_path` SHALL be polled every 3 seconds for at most 45 seconds, a `null` body meaning "not ready yet". A timeout, connection error, HTTP 5xx or unreadable reply once the write POST may have been sent SHALL give `unknown`. A write SHALL run to its end even if the agent's request is cancelled.
@@ -141,6 +153,10 @@ Every `apply_schedule` and `revert_schedule` that reaches a decision SHALL appen
 - **WHEN** an apply returns `applied`
 - **THEN** the audit file gains one line with `result` `applied`, and one notice is posted to `TRANE_NTFY_URL`
 
+#### Scenario: No POST, no notice
+- **WHEN** an apply returns `conflict`, or returns `refused` because `writes-disabled` exists
+- **THEN** no POST is sent and no notice is posted to `TRANE_NTFY_URL`
+
 ### Requirement: Intent recorded before each write
 Before each write POST, the watchdog SHALL append and fsync a `sending` line to `$TRANE_DATA_DIR/schedule-audit.jsonl`, and SHALL post nothing if it can't.
 
@@ -154,3 +170,7 @@ The schedule tools SHALL change only the zone's weekly schedule. They SHALL NOT 
 #### Scenario: Zone in hold
 - **WHEN** the Basement's hold is `hold` and an agent previews a change
 - **THEN** `warnings` says the zone is in a hold
+
+#### Scenario: Write during a hold
+- **WHEN** the Basement's hold is `hold` and an agent applies a change to its schedule
+- **THEN** the result is `applied`, `warnings` says the schedule takes effect when the hold ends, and the zone's hold is still `hold` afterwards
