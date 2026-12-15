@@ -671,134 +671,14 @@
       }
     },
     {
-      "title": "Zone mode",
-      "type": "state-timeline",
-      "description": "Each zone's mode (auto, heat, cool, off).",
-      "gridPos": {
-        "h": 7,
-        "w": 12,
-        "x": 0,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "expr": "trane_zone_mode{job=\"trane-watchdog\"} == 1",
-          "legendFormat": "{{zone}}: {{mode}}",
-          "refId": "A"
-        }
-      ],
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "On",
-                  "color": "purple",
-                  "index": 0
-                }
-              }
-            }
-          ],
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          },
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 0
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
-      "title": "Schedule or hold",
-      "type": "state-timeline",
-      "description": "Whether each zone follows its schedule or holds a temperature.",
-      "gridPos": {
-        "h": 7,
-        "w": 12,
-        "x": 12,
-        "y": 28
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "expr": "trane_zone_hold{job=\"trane-watchdog\"} == 1",
-          "legendFormat": "{{zone}}: {{hold}}",
-          "refId": "A"
-        }
-      ],
-      "options": {
-        "showValue": "never",
-        "mergeValues": true,
-        "rowHeight": 0.8,
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single"
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "1": {
-                  "text": "On",
-                  "color": "purple",
-                  "index": 0
-                }
-              }
-            }
-          ],
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "text"
-          },
-          "custom": {
-            "fillOpacity": 80,
-            "lineWidth": 0
-          }
-        },
-        "overrides": []
-      }
-    },
-    {
-      "title": "Polls by result",
+      "title": "Indoor humidity",
       "type": "timeseries",
-      "description": "Reads of the house per 15 minutes: ok, not_modified (304), error, auth (sign-in refused).",
+      "description": "Relative humidity reported by the thermostat.",
       "gridPos": {
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 35
+        "y": 28
       },
       "datasource": {
         "type": "prometheus",
@@ -806,8 +686,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (result) (increase(trane_polls_total{job=\"trane-watchdog\"}[15m]))",
-          "legendFormat": "{{result}}",
+          "expr": "trane_indoor_humidity_ratio{job=\"trane-watchdog\"}",
+          "legendFormat": "Humidity",
           "refId": "A"
         }
       ],
@@ -824,30 +704,28 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "percentunit",
           "custom": {
-            "drawStyle": "bars",
-            "fillOpacity": 80,
-            "lineWidth": 1,
-            "stacking": {
-              "mode": "normal",
-              "group": "A"
-            },
-            "showPoints": "never"
-          }
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "decimals": 0
         },
         "overrides": []
       }
     },
     {
-      "title": "Sign-ins by result",
+      "title": "Polls by result",
       "type": "timeseries",
-      "description": "Sign-in attempts per hour: ok, rejected (wrong credentials; never retried with the same ones), error (Trane gave no verdict). The Excess Sign-ins alert fires above 24 ok in 24 hours.",
+      "description": "Reads of the house per 15 minutes: ok, not_modified (304), error, auth (sign-in refused).",
       "gridPos": {
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 35
+        "y": 28
       },
       "datasource": {
         "type": "prometheus",
@@ -855,7 +733,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (result) (increase(trane_logins_total{job=\"trane-watchdog\"}[1h]))",
+          "expr": "sum by (result) (increase(trane_polls_total{job=\"trane-watchdog\"}[15m]))",
           "legendFormat": "{{result}}",
           "refId": "A"
         }
