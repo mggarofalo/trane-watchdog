@@ -37,7 +37,7 @@ that the new schedule takes effect only once the hold ends.
 |---|---|---|
 | Zone write list `TRANE_SCHEDULE_WRITE_ZONES` | empty: read-only | Agents may write only the zones named here; other zones give `refused` |
 | Setpoint ranges `TRANE_SCHEDULE_HEAT_RANGE`, `TRANE_SCHEDULE_COOL_RANGE` | `60-74`, `72-85` | Every setpoint in the week must be inside these, else `rejected`. The thermostat's own limits narrow them further |
-| Read cap | 30 schedule reads an hour | Keeps a looping agent off Trane's servers |
+| Read cap | 30 schedule reads an hour | Keeps a looping agent off Trane's servers. A write's read-back counts but is never refused |
 | Kill switch | the file `data/writes-disabled` | While it exists, every write gives `refused`. No restart needed |
 | Optimistic concurrency | | `apply_schedule` re-reads the schedule. If it changed since the agent's `get_schedule`, the result is `conflict` and nothing is written |
 | Snapshot | 20 kept per zone | The old schedule is saved to `data/schedules/<zone>/` before every write |

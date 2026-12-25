@@ -518,6 +518,17 @@ def test_read_cap(h):
     h.get()
 
 
+def test_read_back_is_never_refused_by_the_read_cap(h):
+    for _ in range(MAX_READS_PER_HOUR - 2):
+        h.get()
+    view = h.get()  # the 29th read
+    outcome = h.apply(away_heat(view, 63), view.version)  # re-read is the 30th
+    assert outcome.result is WriteResult.APPLIED
+    assert [kind for kind, _ in h.trane.posts][-3:] == ["read", "write", "read"]
+    with pytest.raises(ScheduleError, match="30 schedule reads"):
+        h.get()
+
+
 # --- revert ------------------------------------------------------------------
 
 
@@ -542,13 +553,19 @@ def test_revert_after_outside_edit_is_conflict(h):
     assert len(h.trane.writes()) == 1
 
 
-def test_revert_skips_the_write_cap_and_envelope(h):
-    for heat in (63, 64, 65, 66, 67, 68):
-        view = h.get()
-        h.apply(away_heat(view, heat), view.version)
-        h.clock.now += 1
+def test_revert_skips_the_envelope(h):
+    # The owner set Away heat to 58 in the app: inside the device limits,
+    # below the envelope's 60.
+    for day in h.trane.wire["days"]:
+        for period in day["periods"]:
+            if period["name"] == "Away":
+                period["value"]["heat"] = 58
+    before = copy.deepcopy(h.trane.wire)
+    view = h.get()
+    assert h.apply(away_heat(view, 63), view.version).result is WriteResult.APPLIED
     outcome = h.run(h.service.revert("Basement", None))
     assert outcome.result is WriteResult.APPLIED
+    assert h.trane.wire == before
 
 
 def test_revert_honours_the_kill_switch(h):

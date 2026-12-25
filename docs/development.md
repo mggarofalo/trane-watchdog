@@ -14,6 +14,11 @@ python3.12 -m venv .venv
 openspec validate --all --strict
 ```
 
+CI runs the same steps in the `test` job. The `OpenSpec strict validate` check
+(`.github/workflows/openspec.yml`) also runs the OpenSpec validation on every
+pull request. `main` requires `test`, `build and push` and
+`OpenSpec strict validate` to pass before a merge.
+
 The tests never reach the network: an autouse fixture in `tests/conftest.py`
 makes every socket connection fail. Reads and sign-ins run through the real
 `nexia` code against a fake aiohttp session, and the house data comes from the
